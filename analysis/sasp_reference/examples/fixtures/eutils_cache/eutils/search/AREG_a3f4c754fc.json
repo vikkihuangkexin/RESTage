@@ -1,0 +1,72 @@
+{
+ "header": {
+  "type": "esearch",
+  "version": "0.3"
+ },
+ "esearchresult": {
+  "count": "7",
+  "retmax": "2",
+  "retstart": "0",
+  "idlist": [
+   "200334314",
+   "200305039"
+  ],
+  "translationset": [],
+  "translationstack": [
+   {
+    "term": "AREG[Title]",
+    "field": "Title",
+    "count": "199",
+    "explode": "N"
+   },
+   {
+    "term": "\"treatment\"[All Fields]",
+    "field": "All Fields",
+    "count": "2605820",
+    "explode": "N"
+   },
+   {
+    "term": "\"response\"[All Fields]",
+    "field": "All Fields",
+    "count": "134286",
+    "explode": "N"
+   },
+   "OR",
+   "GROUP",
+   "AND",
+   "GROUP",
+   {
+    "term": "\"Homo sapiens\"[porgn]",
+    "field": "porgn",
+    "count": "4803362",
+    "explode": "Y"
+   },
+   "AND",
+   "GROUP",
+   {
+    "term": "gse[Filter]",
+    "field": "Filter",
+    "count": "302313",
+    "explode": "N"
+   },
+   {
+    "term": "\"Expression profiling by array\"[Filter]",
+    "field": "Filter",
+    "count": "74359",
+    "explode": "N"
+   },
+   {
+    "term": "\"Expression profiling by high throughput sequencing\"[Filter]",
+    "field": "Filter",
+    "count": "149831",
+    "explode": "N"
+   },
+   "OR",
+   "GROUP",
+   "AND",
+   "GROUP",
+   "AND"
+  ],
+  "querytranslation": "((AREG[Title] AND (\"treatment\"[All Fields] OR \"response\"[All Fields])) AND \"Homo sapiens\"[porgn]) AND (gse[Filter] AND (\"Expression profiling by array\"[Filter] OR \"Expression profiling by high throughput sequencing\"[Filter]))"
+ }
+}

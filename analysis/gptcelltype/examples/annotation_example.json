@@ -1,0 +1,100 @@
+{
+  "organ": "example_tissue",
+  "tissue": "human example tissue",
+  "output_dir": "results/gptcelltype/example_tissue",
+
+  "input": {
+    "mode": "markers",
+    "markers": "cluster_markers.tsv",
+    "cluster_col": "cluster",
+    "gene_col": "gene"
+  },
+
+  "fallback_mode": "llm",
+  "exclude_lineages": ["NonImmune", "Unassigned"],
+
+  "llm": {
+    "enabled": true,
+    "model": null,
+    "chunk_size": 20,
+    "temperature": 0,
+    "timeout": 300,
+    "retries": 3,
+    "max_tokens": 4096
+  },
+
+  "write_prompts": true,
+  "write_raw_response": true,
+
+  "lineage_blocks": [
+    {
+      "name": "T_NK",
+      "coarse_labels": ["T", "NK", "T/NK"],
+      "parents": ["T", "NK"],
+      "resolution": 1.0,
+      "min_cells": 200,
+      "min_cluster_cells": 20,
+      "top_genes": 10,
+      "granularity": "subtype",
+      "vocabulary": [
+        "T cell", "CD4+ T cell", "CD8+ T cell", "Regulatory T cell",
+        "Naive CD4+ T cell", "Memory CD4+ T cell",
+        "Naive CD8+ T cell", "Effector memory CD8+ T cell",
+        "Gamma-delta T cell", "MAIT cell", "NKT cell",
+        "NK cell", "CD56dim NK cell", "CD56bright NK cell"
+      ],
+      "marker_signatures": {
+        "T cell": ["CD3D", "CD3E", "CD2"],
+        "CD4+ T cell": ["CD4", "IL7R"],
+        "CD8+ T cell": ["CD8A", "CD8B"],
+        "Regulatory T cell": ["FOXP3", "IL2RA", "CTLA4"],
+        "NK cell": ["NKG7", "GNLY", "KLRD1"],
+        "Gamma-delta T cell": ["TRDC", "TRGC1", "TRGC2"]
+      }
+    },
+    {
+      "name": "Myeloid",
+      "coarse_labels": ["Myeloid"],
+      "parents": ["Monocyte", "Macrophage", "Dendritic cell", "Neutrophil",
+                  "Mast cell"],
+      "resolution": 1.0,
+      "min_cells": 200,
+      "min_cluster_cells": 20,
+      "top_genes": 10,
+      "granularity": "subtype",
+      "vocabulary": [
+        "Monocyte", "Classical monocyte", "Non-classical monocyte",
+        "Macrophage", "M1 macrophage", "M2 macrophage",
+        "Dendritic cell", "Plasmacytoid dendritic cell", "cDC1", "cDC2",
+        "Neutrophil", "Mast cell", "Eosinophil", "Basophil"
+      ],
+      "marker_signatures": {
+        "Monocyte": ["LYZ", "CD14", "FCN1"],
+        "Macrophage": ["CD68", "CD163", "MRC1"],
+        "Dendritic cell": ["FCER1A", "CD1C", "CLEC9A"],
+        "Neutrophil": ["FCGR3B", "CSF3R", "S100A8"],
+        "Mast cell": ["TPSAB1", "CPA3", "KIT"]
+      }
+    },
+    {
+      "name": "B_Plasma",
+      "coarse_labels": ["B"],
+      "parents": ["B", "Plasma"],
+      "resolution": 0.8,
+      "min_cells": 100,
+      "min_cluster_cells": 20,
+      "top_genes": 10,
+      "granularity": "subtype",
+      "vocabulary": [
+        "B cell", "Naive B cell", "Memory B cell", "Germinal center B cell",
+        "Plasma cell", "Plasmablast"
+      ],
+      "marker_signatures": {
+        "B cell": ["MS4A1", "CD19", "CD79A"],
+        "Naive B cell": ["IGHD", "TCL1A"],
+        "Memory B cell": ["CD27", "S100A4"],
+        "Plasma cell": ["MZB1", "JCHAIN", "XBP1"]
+      }
+    }
+  ]
+}

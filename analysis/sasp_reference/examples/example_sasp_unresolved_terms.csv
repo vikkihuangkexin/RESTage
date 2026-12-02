@@ -1,0 +1,6 @@
+query_term,proposed_symbol,symbol_status,n_rows,detail
+MMPs,MMPs,non_symbol,4,not a gene symbol: kept for provenance and excluded from --emit-only-symbols output
+PGE2,PGE2,non_symbol,20,not a gene symbol: kept for provenance and excluded from --emit-only-symbols output
+ROS,ROS,non_symbol,20,not a gene symbol: kept for provenance and excluded from --emit-only-symbols output
+collagen,collagen,non_symbol,20,not a gene symbol: kept for provenance and excluded from --emit-only-symbols output
+laminin,laminin,non_symbol,14,not a gene symbol: kept for provenance and excluded from --emit-only-symbols output

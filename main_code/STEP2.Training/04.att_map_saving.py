@@ -1,30 +1,37 @@
 #!/usr/bin/env python3
 """
-Generate attention maps and related outputs from a pretrained RESTage model.
+Generate attention maps and related outputs from a trained RESTage model.
 
+The model prepends a virtual CLS at position 0, so attention matrices have one
+extra row/column. ``strip_cls_from_attentions`` removes it before token ids are
+mapped to gene symbols.
 """
 
+import argparse
 import os
-import subprocess
 import math
+import matplotlib
+
+if not os.environ.get("DISPLAY"):
+    matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from datasets import load_from_disk
 from sklearn.model_selection import StratifiedKFold
-from sklearn.metrics import confusion_matrix, roc_curve, auc
 import torch
 from transformers import BertConfig
 from tqdm.notebook import tqdm
 from collections import defaultdict
-from geneformer import DataCollatorForGeneClassification
 from geneformer.pretrainer import token_dictionary
-from model import RESTage
 
-# Configure visible GPU(s)
-GPU_NUMBER = [0]
-os.environ["CUDA_VISIBLE_DEVICES"] = ",".join([str(s) for s in GPU_NUMBER])
-os.environ["NCCL_DEBUG"] = "INFO"
+from cls_tokens import build_cls_token_sets
+from model import RESTage, load_restage_checkpoint, strip_cls_from_attentions
+from sequence_utils import MAX_GENE_TOKENS, cap_dataset_example
+
+PAD_TOKEN_ID = token_dictionary.get("<pad>")
+if PAD_TOKEN_ID is None:
+    raise ValueError("Geneformer token dictionary has no '<pad>' token")
 
 # ---------- Helper functions ----------
 
@@ -55,27 +62,28 @@ def prep_inputs(genegroup1, genegroup2, id_type, gene_name_id_dict):
     return targets, labels, nsplits
 
 
-def preprocess_classifier_batch(cell_batch, max_len):
+def preprocess_classifier_batch(cell_batch, max_len, pad_token_id):
     """
-    Pad input_ids, labels and generate attention_mask for a HF Dataset batch.
+    Pad input_ids, attention_mask and (gene, cell) labels consistently.
+
+    Gene tokens are capped at ``MAX_GENE_TOKENS`` because the model prepends the
+    virtual CLS itself; labels are capped and padded in the same operation.
     """
     if max_len is None:
         max_len = max([len(i) for i in cell_batch["input_ids"]])
+    max_len = min(int(max_len), MAX_GENE_TOKENS)
 
     def pad_label_example(example):
-        example["labels"] = np.pad(
-            example["labels"],
-            (0, max_len - len(example["input_ids"])),
-            mode="constant",
-            constant_values=-100,
-        )
-        example["input_ids"] = np.pad(
-            example["input_ids"],
-            (0, max_len - len(example["input_ids"])),
-            mode="constant",
-            constant_values=token_dictionary.get("<pad>"),
-        )
-        example["attention_mask"] = (example["input_ids"] != token_dictionary.get("<pad>")).astype(int)
+        input_ids = list(example["input_ids"])[:max_len]
+        pad = max_len - len(input_ids)
+        example["input_ids"] = input_ids + [pad_token_id] * pad
+        example["attention_mask"] = [1] * (max_len - pad) + [0] * pad
+
+        labels = example.get("labels")
+        if labels is not None and len(labels) >= 2:
+            gene_labels = list(labels[0])[:max_len] + [-100] * pad
+            cell_label = labels[1][0]
+            example["labels"] = [gene_labels, [cell_label] * max_len]
         return example
 
     return cell_batch.map(pad_label_example)
@@ -98,6 +106,11 @@ def find_keys_by_value_optimized_defaultdict(d, values):
     for k, v in d.items():
         reverse_dict[v].append(k)
     return [reverse_dict[v][0] if v in reverse_dict else v for v in values]
+
+
+def column_or_default(batch, name, default):
+    """Return a Dataset column when present, otherwise ``default``."""
+    return batch[name] if name in batch.column_names else default
 
 
 # ---------- Attention-map extraction and saving ----------
@@ -124,7 +137,7 @@ def save_mask(data, idx, gene_names, out_dir, layer_name):
     df.to_csv(csv_path)
 
 
-def classifier_predict(model, evalset, forward_batch_size, output_dir, pos_S, gene_id_dict, cy_id, cy_id_dict, cy_inputsID_dict):
+def classifier_predict(model, evalset, forward_batch_size, output_dir, pos_S, gene_id_dict, cy_id, cy_id_dict, cy_inputsID_dict, layer_idx=5):
     """
     Run model in inference mode over `evalset`, extract attention maps (mean of heads),
     and save per-example attention matrices for cytokines of interest.
@@ -145,6 +158,8 @@ def classifier_predict(model, evalset, forward_batch_size, output_dir, pos_S, ge
         evalset_len = max_divisible
 
     max_eval_len = max(evalset.select([i for i in range(evalset_len)])["length"])
+    max_eval_len = min(int(max_eval_len), MAX_GENE_TOKENS)
+    device = next(model.parameters()).device
 
     rows = []
     # header with gene list
@@ -154,34 +169,49 @@ def classifier_predict(model, evalset, forward_batch_size, output_dir, pos_S, ge
     for start in tqdm(range(0, evalset_len, forward_batch_size)):
         max_range = min(start + forward_batch_size, evalset_len)
         batch_evalset = evalset.select([i for i in range(start, max_range)])
-        padded_batch = preprocess_classifier_batch(batch_evalset, max_eval_len)
+        padded_batch = preprocess_classifier_batch(
+            batch_evalset, max_eval_len, PAD_TOKEN_ID
+        )
         padded_batch.set_format(type="torch")
 
         input_ids = padded_batch["input_ids"]
         attn_mask = padded_batch["attention_mask"]
-        label_batch = padded_batch["labels"]
-        IDs = padded_batch.get("ID", [f"idx_{i}" for i in range(len(input_ids))])
-        groups = padded_batch.get("group", ["NA"] * len(input_ids))
-        cell_types = padded_batch.get("cell_type", ["NA"] * len(input_ids))
-        barcodes = padded_batch.get("barcode", [f"bc_{i}" for i in range(len(input_ids))])
+        label_batch = (
+            padded_batch["labels"] if "labels" in padded_batch.column_names else None
+        )
+        IDs = column_or_default(
+            padded_batch, "ID", [f"idx_{i}" for i in range(len(input_ids))]
+        )
+        groups = column_or_default(
+            padded_batch, "group", ["NA"] * len(input_ids)
+        )
+        cell_types = column_or_default(
+            padded_batch, "cell_type", ["NA"] * len(input_ids)
+        )
+        barcodes = column_or_default(
+            padded_batch, "barcode", [f"bc_{i}" for i in range(len(input_ids))]
+        )
+
+        model_inputs = {
+            "input_ids": input_ids.to(device),
+            "attention_mask": attn_mask.to(device),
+            "output_attentions": True,
+        }
+        if label_batch is not None:
+            model_inputs["labels"] = label_batch.to(device)
 
         with torch.no_grad():
-            outputs = model(
-                input_ids=input_ids.to("cuda"),
-                attention_mask=attn_mask.to("cuda"),
-                labels=label_batch.to("cuda"),
-                output_attentions=True,
-            )
+            outputs = model(**model_inputs)
 
-            # outputs['cls'].attentions expected as tuple(layers) each with shape (batch, heads, seq_len, seq_len)
-            # Compute mean across heads to get (layers, batch, seq_len, seq_len) -> take layer index, mean heads
-            attentions = outputs["cls"].attentions  # keep using 'cls' key as in original code
-            attn_stack = torch.stack(attentions)  # (num_layers, batch, heads, seq_len, seq_len)
-            # mean across heads dimension -> (num_layers, batch, seq_len, seq_len)
+            # attentions: tuple(layers) each (batch, heads, seq, seq). The
+            # model prepended CLS, so drop its row/column before mapping
+            # positions back to gene tokens.
+            attentions = strip_cls_from_attentions(outputs["cls"].attentions)
+            attn_stack = torch.stack(attentions)  # (num_layers, batch, heads, genes, genes)
+            # mean across heads dimension -> (num_layers, batch, genes, genes)
             attn_mean_heads = attn_stack.mean(dim=2).cpu().numpy()
 
-            # Example: take layer 6 (index 5) as in original script
-            layer_idx = 5
+            # Example: use the configured layer index (default: 6th layer).
             if layer_idx >= attn_mean_heads.shape[0]:
                 layer_idx = 0
             layer_matrix = attn_mean_heads[layer_idx]  # shape (batch, seq_len, seq_len)
@@ -236,15 +266,23 @@ def get_cross_valid_metrics(all_tpr, all_roc_auc, all_tpr_wt):
 
 # ---------- Generate function to load model and call prediction ----------
 
-def Generate(data, targets, labels, nsplits, subsample_size, training_args, freeze_layers, model_dir, out_dir, helpers):
+def Generate(data, targets, labels, nsplits, subsample_size, training_args, freeze_layers, model_dir, out_dir, helpers, forward_batch_size=20, layer_idx=5):
     """
-    Load a model from `model_dir/models` and run classifier_predict on OOS evaluation set.
+    Load a model from `model_dir/models` and run classifier_predict on the
+    evaluation set of the first fold.
+
     - helpers: dict with required auxiliary mappings:
-        { 'pos_S', 'gene_id_dict', 'cy_id', 'cy_id_dict', 'cy_inputsID_dict' }
+        { 'pos_S', 'gene_id_dict', 'cy_id', 'cy_id_dict', 'cy_inputsID_dict',
+          'cls_init_gene_token_ids', 'cls_init_sasp_token_ids',
+          'cls_init_exclude_token_ids' }
     """
     model_dir_models = os.path.join(model_dir, "models")
-    if not os.path.isdir(model_dir_models):
-        raise FileNotFoundError(f"{model_dir_models} not found")
+    checkpoint_dir = model_dir_models if os.path.isdir(model_dir_models) else model_dir
+    if not os.path.isfile(os.path.join(checkpoint_dir, "config.json")):
+        raise FileNotFoundError(
+            f"{checkpoint_dir} does not contain config.json; pass the trained "
+            "model directory (or its 'models' subdirectory)."
+        )
 
     # minimal splitting to pick evalset for attention extraction (keeps original logic)
     skf = StratifiedKFold(n_splits=nsplits, random_state=0, shuffle=True)
@@ -264,53 +302,77 @@ def Generate(data, targets, labels, nsplits, subsample_size, training_args, free
     att_map_dir = os.path.join(out_dir, "att_map")
     os.makedirs(att_map_dir, exist_ok=True)
 
-    # load model config and model weights using RESTage
-    model_config = BertConfig(model_dir)
+    # load model config and trained weights (including the CLS parameter)
+    model_config = BertConfig(checkpoint_dir)
     num_labels_cell = 2  # classification mode; adjust if regression needed
-    model = RESTage(model_config, [2, num_labels_cell], modelpath=model_dir)
-    # move to CUDA and DataParallel if multiple GPUs are visible
-    if torch.cuda.device_count() > 1:
-        model = torch.nn.DataParallel(model).cuda()
-    else:
-        model = model.to("cuda")
+    cls_kwargs = {
+        "cls_init_gene_token_ids": helpers["cls_init_gene_token_ids"],
+        "cls_init_sasp_token_ids": helpers["cls_init_sasp_token_ids"],
+        "cls_init_exclude_token_ids": helpers["cls_init_exclude_token_ids"],
+    }
+    model = RESTage(
+        model_config,
+        [2, num_labels_cell],
+        modelpath=checkpoint_dir,
+        **cls_kwargs,
+    )
+    load_restage_checkpoint(model, checkpoint_dir, **cls_kwargs)
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if torch.cuda.is_available() and torch.cuda.device_count() > 1:
+        model = torch.nn.DataParallel(model)
+    model = model.to(device)
 
     # run prediction and save cytokine maps
     classifier_predict(
         model=model,
         evalset=evalset,
-        forward_batch_size=20,
+        forward_batch_size=forward_batch_size,
         output_dir=att_map_dir,
         pos_S=helpers["pos_S"],
         gene_id_dict=helpers["gene_id_dict"],
         cy_id=helpers["cy_id"],
         cy_id_dict=helpers["cy_id_dict"],
         cy_inputsID_dict=helpers.get("cy_inputsID_dict", {}),
+        layer_idx=layer_idx,
     )
 
 
 # ---------- Main entry point ----------
 
-def main(organ, cl_num):
+def main(
+    organ,
+    cl_num,
+    data_root="data_demo",
+    model_dir="demo_model",
+    output_dir=None,
+    dataset_path=None,
+    batch_size=20,
+    layer_idx=5,
+    seed=42,
+):
     """
-    Example main showing how to configure file paths and call Generate.
-    Users should adapt paths to their environment before running.
+    Extract per-cell cytokine attention vectors for the given cohort.
     """
     # Load gene metadata
-    gene_info = pd.read_csv("data_demo/gene_info_table.csv", index_col=0)
+    gene_info = pd.read_csv(os.path.join(data_root, "gene_info_table.csv"), index_col=0)
     gene_name_id_dict = dict(zip(gene_info["gene_name"], gene_info["ensembl_id"]))
 
-    # Load label files (paths are placeholders; change to your repo layout)
-    dosage_tfs = pd.read_csv(f"data_demo/senescence/{organ}/Training/label_ensembl.csv", header=0)
-    dosage_pos = pd.read_csv(f"data_demo/senescence/{organ}/Training/pos_P.csv", header=0)
-    dosage_neg = pd.read_csv(f"data_demo/senescence/{organ}/Training/neg_P.csv", header=0)
+    training_dir = os.path.join(data_root, "senescence", organ, "Training")
+    dosage_tfs = pd.read_csv(os.path.join(training_dir, "label_ensembl.csv"), header=0)
+    dosage_pos = pd.read_csv(os.path.join(training_dir, "pos_P.csv"), header=0)
 
     pos_S = list(dosage_pos["SYMBOL"])
     pos_E = list(dosage_pos["ENSEMBL"])
 
-    # Prepare cytokine token ids using token_dictionary
+    # Prepared cytokine token ids using the established pos_P order
     cy_num = cl_num
     cy_id = [token_dictionary[gene] for gene in pos_E[:cy_num] if gene in token_dictionary]
     cy_em = [gene for gene in pos_E[:cy_num] if gene in token_dictionary]
+
+    gene_token_ids, sasp_token_ids, special_token_ids = build_cls_token_sets(
+        os.path.join(training_dir, "pos_P.csv"), cy_num, token_dictionary
+    )
 
     # simple gene id -> symbol mapping (example)
     gene_id_dict = {ens: sym for ens, sym in zip(pos_E, pos_S)}
@@ -319,9 +381,19 @@ def main(organ, cl_num):
     insensitive = dosage_tfs["non_interaction"].dropna()
     targets, labels, nsplits = prep_inputs(insensitive, sensitive, "ensembl_id", gene_name_id_dict)
 
-    # Load dataset (path is a placeholder)
-    train_dataset = load_from_disk(f"data_demo/senescence/{organ}/{organ}_fullGene.dataset")
-    shuffled = train_dataset.shuffle(seed=42)
+    # Accept both the documented <organ>.dataset and the legacy
+    # <organ>_fullGene.dataset name.
+    if dataset_path is None:
+        candidates = [
+            os.path.join(training_dir, f"{organ}.dataset"),
+            os.path.join(training_dir, f"{organ}_fullGene.dataset"),
+        ]
+        dataset_path = next((path for path in candidates if os.path.isdir(path)), candidates[0])
+
+    train_dataset = load_from_disk(dataset_path)
+    # Reserve the CLS position before filtering on gene tokens.
+    train_dataset = train_dataset.map(cap_dataset_example)
+    shuffled = train_dataset.shuffle(seed=seed)
 
     # Training args placeholders (kept to match original function signature)
     training_args = {
@@ -333,7 +405,7 @@ def main(organ, cl_num):
     }
 
     # Output dir for attention maps and results
-    out_dir = f"outputs/{organ}/"
+    out_dir = output_dir or os.path.join("outputs", organ)
     os.makedirs(out_dir, exist_ok=True)
 
     # Helper dict passed to Generate
@@ -343,6 +415,9 @@ def main(organ, cl_num):
         "cy_id": cy_id,
         "cy_id_dict": {token_dictionary[g]: g for g in cy_em},
         "cy_inputsID_dict": {},  # keep empty or fill if needed
+        "cls_init_gene_token_ids": gene_token_ids,
+        "cls_init_sasp_token_ids": sasp_token_ids,
+        "cls_init_exclude_token_ids": special_token_ids,
     }
 
     # Call Generate to produce attention maps
@@ -354,14 +429,74 @@ def main(organ, cl_num):
         subsample_size=10000,
         training_args=training_args,
         freeze_layers=4,
-        model_dir="demo_model",  # change to your pretrained model dir
+        model_dir=model_dir,
         out_dir=out_dir,
         helpers=helpers,
+        forward_batch_size=batch_size,
+        layer_idx=layer_idx,
     )
 
 
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Extract cytokine-to-gene attention maps from a trained "
+        "RESTage model whose virtual CLS is at position 0.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    parser.add_argument("--organ", required=True, help="Cohort/organ name")
+    parser.add_argument(
+        "--cl-num",
+        type=int,
+        default=None,
+        help="Number of SASP/cytokine seed genes; read from "
+        "data_information.csv when omitted",
+    )
+    parser.add_argument(
+        "--data-root",
+        default="data_demo",
+        help="Data root (repository-relative or absolute)",
+    )
+    parser.add_argument(
+        "--model-dir",
+        default="demo_model",
+        help="Trained model directory (contains config.json; a 'models/' "
+        "subdirectory is resolved automatically)",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="Output directory (default: outputs/<organ>)",
+    )
+    parser.add_argument(
+        "--dataset",
+        default=None,
+        help="Tokenized .dataset path (default: <training_dir>/<organ>.dataset, "
+        "legacy <organ>_fullGene.dataset fallback)",
+    )
+    parser.add_argument("--batch-size", type=int, default=20)
+    parser.add_argument("--layer-index", type=int, default=5)
+    parser.add_argument("--seed", type=int, default=42)
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
-    organ = "skin"
-    data_info = pd.read_csv(f"data_demo/senescence/{organ}/data_information.csv")
-    cl_num = int(data_info["cy_num"].tolist()[0])
-    main(organ, cl_num)
+    args = parse_args()
+    if args.cl_num is None:
+        data_info_path = os.path.join(
+            args.data_root, "senescence", args.organ, "data_information.csv"
+        )
+        data_info = pd.read_csv(data_info_path)
+        cl_num = int(data_info["cy_num"].tolist()[0])
+    else:
+        cl_num = args.cl_num
+    main(
+        organ=args.organ,
+        cl_num=cl_num,
+        data_root=args.data_root,
+        model_dir=args.model_dir,
+        output_dir=args.output_dir,
+        dataset_path=args.dataset,
+        batch_size=args.batch_size,
+        layer_idx=args.layer_index,
+        seed=args.seed,
+    )

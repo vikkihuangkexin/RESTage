@@ -1,11 +1,22 @@
 #!/usr/bin/env python3
 """
 RESTage training and cross-validation script.
+
+All data, model and output locations are CLI arguments so the script is not
+bound to a specific machine, user or cohort. The virtual CLS position is
+reserved by capping gene tokens at ``MAX_GENE_TOKENS`` (2047) before labels are
+created.
 """
-import os
+import argparse
 import datetime
-import subprocess
+import json
 import math
+import os
+
+import matplotlib
+
+if not os.environ.get("DISPLAY"):
+    matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -16,29 +27,56 @@ import torch
 from transformers import BertConfig, Trainer
 from transformers.training_args import TrainingArguments
 from tqdm.notebook import tqdm
-from geneformer import DataCollatorForGeneClassification
 from geneformer.pretrainer import token_dictionary
-from model import RESTage
 
-# Configure visible GPU(s)
-GPU_NUMBER = [0]
-os.environ["CUDA_VISIBLE_DEVICES"] = ",".join([str(s) for s in GPU_NUMBER])
-os.environ["NCCL_DEBUG"] = "INFO"
+from cls_tokens import build_cls_token_sets
+from data_collator import RestageDataCollator
+from metadata_utils import portable_path
+from model import CLS_INIT_FORMULA, RESTage
+from sequence_utils import (
+    MAX_GENE_TOKENS,
+    MAX_MODEL_POSITIONS,
+    build_cell_labels,
+    build_gene_labels,
+    cap_dataset_example,
+)
 
-# Server code string used in output paths
-servers = "demo"
 
-def main(organ, cl_num):
+def cap_dataset(dataset, num_proc=1):
+    """Reserve the CLS position by capping gene tokens and updating length."""
+    return dataset.map(cap_dataset_example, num_proc=num_proc)
+
+
+def main(
+    organ,
+    cl_num,
+    alpha=1.0,
+    beta=1.0,
+    data_root="data_demo",
+    result_root="check",
+    pretrained_model="demo_model",
+    tasks="class",
+    epochs=10,
+    learning_rate=5e-2,
+    batch_size=20,
+    subsample_size=10_000,
+    freeze_layers=4,
+    num_proc=1,
+    seed=42,
+    metadata_mode="portable",
+):
     # Read gene metadata and create mapping from gene name to Ensembl id
-    gene_info = pd.read_csv("data_demo/gene_info_table.csv", index_col=0)
+    gene_info = pd.read_csv(
+        os.path.join(data_root, "gene_info_table.csv"), index_col=0
+    )
     gene_name_id_dict = dict(zip(gene_info["gene_name"], gene_info["ensembl_id"]))
 
-    # Task type: 'class' or 'regression'
-    tasks = "class"
-
-    # Result directory
-    result_dir = f"check/{organ}"
+    training_dir = os.path.join(data_root, "senescence", organ, "Training")
+    result_dir = os.path.join(result_root, organ)
     os.makedirs(result_dir, exist_ok=True)
+    pad_token_id = token_dictionary.get("<pad>")
+    if pad_token_id is None:
+        raise ValueError("Geneformer token dictionary has no '<pad>' token")
 
     # Whether to reinitialize embeddings (kept for compatibility)
     reset_embedding = False
@@ -68,36 +106,48 @@ def main(organ, cl_num):
         return targets, labels, nsplits
 
     # Load label file for the organ and prepare positive/negative gene sets
-    dosage_tfs = pd.read_csv(f"data_demo/senescence/{organ}/Training/label_ensembl.csv", header=0)
+    dosage_tfs = pd.read_csv(os.path.join(training_dir, "label_ensembl.csv"), header=0)
     sensitive = dosage_tfs["SASP_interaction"].dropna()
     insensitive = dosage_tfs["non_interaction"].dropna()
 
     targets, labels, nsplits = prep_inputs(insensitive, sensitive, "ensembl_id")
 
-    # Load dataset saved with HuggingFace datasets
-    train_dataset = load_from_disk(f"data_demo/senescence/{organ}/Training/{organ}.dataset")
-    shuffled_train_dataset = train_dataset.shuffle(seed=42)
+    # CLS initialization token sets. SASP ids follow the established pos_P order.
+    gene_token_ids, sasp_token_ids, special_token_ids = build_cls_token_sets(
+        os.path.join(training_dir, "pos_P.csv"), cl_num, token_dictionary
+    )
+    print(
+        f"[cls] gene-token population={len(gene_token_ids)}, "
+        f"SASP/cytokine tokens={len(sasp_token_ids)}, formula={CLS_INIT_FORMULA}"
+    )
+
+    # Load dataset saved with HuggingFace datasets and reserve the CLS position
+    # before any per-gene labels or filters are built.
+    train_dataset = load_from_disk(os.path.join(training_dir, f"{organ}.dataset"))
+    train_dataset = cap_dataset(train_dataset, num_proc=num_proc)
+    shuffled_train_dataset = train_dataset.shuffle(seed=seed)
     subsampled_train_dataset = shuffled_train_dataset
 
-    # Padding and formatting helper for batches before model forward pass
+    # Padding and formatting helper for batches before model forward pass.
+    # input_ids, attention_mask and the nested (gene, cell) labels are padded to
+    # the same gene-token length; the model prepends the CLS itself.
     def preprocess_classifier_batch(cell_batch, max_len):
         if max_len is None:
             max_len = max([len(i) for i in cell_batch["input_ids"]])
+        max_len = min(int(max_len), MAX_GENE_TOKENS)
 
         def pad_label_example(example):
-            example["labels"] = np.pad(
-                example["labels"],
-                (0, max_len - len(example["input_ids"])),
-                mode="constant",
-                constant_values=-100,
-            )
-            example["input_ids"] = np.pad(
-                example["input_ids"],
-                (0, max_len - len(example["input_ids"])),
-                mode="constant",
-                constant_values=token_dictionary.get("<pad>"),
-            )
-            example["attention_mask"] = (example["input_ids"] != token_dictionary.get("<pad>")).astype(int)
+            input_ids = list(example["input_ids"])[:max_len]
+            pad = max_len - len(input_ids)
+            example["input_ids"] = input_ids + [pad_token_id] * pad
+            example["attention_mask"] = [1] * (max_len - pad) + [0] * pad
+
+            labels = example.get("labels")
+            if labels is not None and len(labels) >= 2:
+                gene_labels = list(labels[0])[:max_len]
+                gene_labels = gene_labels + [-100] * pad
+                cell_label = labels[1][0]
+                example["labels"] = [gene_labels, [cell_label] * max_len]
             return example
 
         padded_batch = cell_batch.map(pad_label_example)
@@ -192,6 +242,8 @@ def main(organ, cl_num):
             evalset_len = max_divisible
 
         max_evalset_len = max(evalset.select([i for i in range(evalset_len)])["length"])
+        max_evalset_len = min(int(max_evalset_len), MAX_GENE_TOKENS)
+        device = next(model.parameters()).device
 
         for i in range(0, evalset_len, forward_batch_size):
             max_range = min(i + forward_batch_size, evalset_len)
@@ -205,9 +257,9 @@ def main(organ, cl_num):
 
             with torch.no_grad():
                 outputs = model(
-                    input_ids=input_data_batch.to("cuda"),
-                    attention_mask=attn_msk_batch.to("cuda"),
-                    labels=label_batch.to("cuda"),
+                    input_ids=input_data_batch.to(device),
+                    attention_mask=attn_msk_batch.to(device),
+                    labels=label_batch.to(device),
                 )
                 predict_logits_G += [torch.squeeze(outputs["token"].logits.to("cpu"))]
                 predict_labels_G += [torch.squeeze(label_batch[:, 0, :].to("cpu"))]
@@ -287,35 +339,43 @@ def main(organ, cl_num):
             if tasks != "regression":
 
                 def generate_train_labels(example):
+                    example = cap_dataset_example(example)
                     label_cell = 1 if example["group"] == "old" else 0
+                    gene_labels = build_gene_labels(example["input_ids"], label_dict_train)
                     example["labels"] = (
-                        [label_dict_train.get(token_id, -100) for token_id in example["input_ids"]],
-                        [label_cell for _ in example["input_ids"]],
+                        gene_labels.tolist(),
+                        build_cell_labels(len(example["input_ids"]), label_cell).tolist(),
                     )
                     return example
 
                 def generate_eval_labels(example):
+                    example = cap_dataset_example(example)
                     label_cell = 1 if example["group"] == "old" else 0
+                    gene_labels = build_gene_labels(example["input_ids"], label_dict_eval)
                     example["labels"] = (
-                        [label_dict_eval.get(token_id, -100) for token_id in example["input_ids"]],
-                        [label_cell for _ in example["input_ids"]],
+                        gene_labels.tolist(),
+                        build_cell_labels(len(example["input_ids"]), label_cell).tolist(),
                     )
                     return example
             else:
                 # Regression mode kept for completeness
                 def generate_train_labels(example):
+                    example = cap_dataset_example(example)
                     label_cell = example["age"]
+                    gene_labels = build_gene_labels(example["input_ids"], label_dict_train)
                     example["labels"] = (
-                        [label_dict_train.get(token_id, -100) for token_id in example["input_ids"]],
-                        [label_cell for _ in example["input_ids"]],
+                        gene_labels.tolist(),
+                        build_cell_labels(len(example["input_ids"]), label_cell).tolist(),
                     )
                     return example
 
                 def generate_eval_labels(example):
+                    example = cap_dataset_example(example)
                     label_cell = example["age"]
+                    gene_labels = build_gene_labels(example["input_ids"], label_dict_eval)
                     example["labels"] = (
-                        [label_dict_eval.get(token_id, -100) for token_id in example["input_ids"]],
-                        [label_cell for _ in example["input_ids"]],
+                        gene_labels.tolist(),
+                        build_cell_labels(len(example["input_ids"]), label_cell).tolist(),
                     )
                     return example
 
@@ -332,13 +392,22 @@ def main(organ, cl_num):
             if os.path.isfile(model_output_file):
                 raise Exception("Model already saved to this directory.")
 
-            subprocess.call(f"mkdir -p {ksplit_output_dir}", shell=True)
-            subprocess.call(f"mkdir -p {ksplit_model_dir}", shell=True)
+            os.makedirs(ksplit_output_dir, exist_ok=True)
+            os.makedirs(ksplit_model_dir, exist_ok=True)
 
             # Initialize model and optionally freeze lower layers
-            model_config = BertConfig("demo_model")
+            model_config = BertConfig(pretrained_model)
             num_labels_cell = 1 if tasks == "regression" else 2
-            model = RESTage(model_config, [2, num_labels_cell], modelpath=r"demo_model")
+            model = RESTage(
+                model_config,
+                [2, num_labels_cell],
+                modelpath=pretrained_model,
+                alpha=alpha,
+                beta=beta,
+                cls_init_gene_token_ids=gene_token_ids,
+                cls_init_sasp_token_ids=sasp_token_ids,
+                cls_init_exclude_token_ids=special_token_ids,
+            )
 
             if freeze_layers is not None:
                 modules_to_freeze = model.bert.encoder.layer[:freeze_layers]
@@ -356,8 +425,13 @@ def main(organ, cl_num):
                         modules.weight.data.fill_(1.0)
                     if isinstance(modules, nn.Linear) and modules.bias is not None:
                         modules.bias.data.zero_()
+                # Keep the CLS vector consistent with the reset embeddings.
+                model.initialize_cls_embedding(
+                    gene_token_ids, sasp_token_ids, special_token_ids
+                )
 
-            model = model.to("cuda:0")
+            # Device placement is left to Trainer, which honors the caller's
+            # CUDA_VISIBLE_DEVICES/CPU availability.
 
             # Set output dir in training args and create Trainer
             training_args["output_dir"] = ksplit_output_dir
@@ -366,7 +440,7 @@ def main(organ, cl_num):
             trainer = Trainer(
                 model=model,
                 args=training_args_init,
-                data_collator=DataCollatorForGeneClassification(),
+                data_collator=RestageDataCollator(pad_token_id),
                 train_dataset=trainset_labeled,
                 eval_dataset=evalset_train_labeled,
             )
@@ -443,17 +517,13 @@ def main(organ, cl_num):
         plt.savefig(os.path.join(savepath, f"auc_{types}.pdf"))
         plt.close()
 
-    # Model and training hyperparameters (kept as in original)
-    max_input_size = 2 ** 11  # 2048
-    max_lr = 5e-2
-    freeze_layers = 4
-    num_proc = 12
-    geneformer_batch_size = 20
+    # Model and training hyperparameters (defaults preserve the original run)
+    max_input_size = MAX_MODEL_POSITIONS
+    max_lr = learning_rate
+    geneformer_batch_size = batch_size
     lr_schedule_fn = "linear"
     warmup_steps = 500
-    epochs = 10
     optimizer = "adamw"
-    subsample_size = 10_000
 
     training_args = {
         "learning_rate": max_lr,
@@ -470,23 +540,63 @@ def main(organ, cl_num):
         "per_device_train_batch_size": geneformer_batch_size,
         "per_device_eval_batch_size": geneformer_batch_size,
         "num_train_epochs": epochs,
+        "seed": seed,
     }
 
-    # Construct output directory with datestamp and hyperparameters
+    # Construct output directory with datestamp and hyperparameters. alpha/beta
+    # are part of the name and of run_config.json so runs cannot collide.
     current_date = datetime.datetime.now()
     datestamp = f"{str(current_date.year)[-2:]}{current_date.month:02d}{current_date.day:02d}"
     training_output_dir = (
         f"{result_dir}/multi_{tasks}_group_fullGene_{datestamp}_geneformer_GeneClassifier_"
         f"N1network_L{max_input_size}_B{geneformer_batch_size}_LR{max_lr}_LS{lr_schedule_fn}_"
         f"WU{warmup_steps}_E{epochs}_O{optimizer}_n{subsample_size}_F{freeze_layers}_"
-        f"ResetEmbed{str(reset_embedding)}_servercode-{servers}/"
+        f"ResetEmbed{str(reset_embedding)}_a{alpha:g}_b{beta:g}/"
     )
 
     ksplit_model_test = os.path.join(training_output_dir, "ksplit0/models/pytorch_model.bin")
     if os.path.isfile(ksplit_model_test):
         raise Exception("Model already saved to this directory.")
 
-    subprocess.call(f"mkdir -p {training_output_dir}", shell=True)
+    os.makedirs(training_output_dir, exist_ok=True)
+    dataset_path = os.path.join(training_dir, f"{organ}.dataset")
+    run_config = {
+        "organ": organ,
+        "tasks": tasks,
+        "alpha_cell_loss": float(alpha),
+        "beta_gene_loss": float(beta),
+        "loss_formula": "alpha * loss_cell + beta * loss_gene",
+        "cls_init_formula": CLS_INIT_FORMULA,
+        "cls_gene_token_count": len(gene_token_ids),
+        "cls_sasp_token_count": len(sasp_token_ids),
+        "max_model_positions": MAX_MODEL_POSITIONS,
+        "max_gene_tokens": MAX_GENE_TOKENS,
+        "metadata_mode": metadata_mode,
+        # Portable by default: no absolute caller paths are recorded.
+        "pretrained_model": (
+            pretrained_model
+            if metadata_mode == "full"
+            else portable_path(pretrained_model, os.getcwd())
+        ),
+        "dataset": (
+            dataset_path
+            if metadata_mode == "full"
+            else portable_path(dataset_path, data_root)
+        ),
+        "freeze_layers": freeze_layers,
+        "epochs": epochs,
+        "learning_rate": max_lr,
+        "batch_size": geneformer_batch_size,
+        "subsample_size": subsample_size,
+        "seed": seed,
+    }
+    config_path = os.path.join(training_output_dir, "run_config.json")
+    with open(config_path, "w", encoding="utf-8") as handle:
+        json.dump(run_config, handle, indent=2, sort_keys=True)
+    print(
+        f"[config] organ={organ} alpha={alpha:g} beta={beta:g} "
+        f"epochs={epochs} output_dir={training_output_dir}"
+    )
 
     # Run cross-validation
     cells, genes = cross_validate(
@@ -498,7 +608,7 @@ def main(organ, cl_num):
         training_args,
         freeze_layers,
         training_output_dir,
-        num_proc=1,
+        num_proc=num_proc,
     )
 
     # Plot aggregated ROC curves and save results
@@ -512,8 +622,102 @@ def main(organ, cl_num):
         plot_ROC(bundled_data2, "Dosage Sensitive vs Insensitive TFs", training_output_dir, "gene")
 
 
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Train RESTage with a virtual CLS token and configurable "
+        "alpha/beta loss weights.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    parser.add_argument(
+        "--organ",
+        required=True,
+        help="Cohort/organ name under <data-root>/senescence",
+    )
+    parser.add_argument(
+        "--cl-num",
+        type=int,
+        default=None,
+        help="Number of SASP/cytokine seed genes (first pos_P rows); read from "
+        "data_information.csv when omitted",
+    )
+    parser.add_argument(
+        "--alpha",
+        type=float,
+        default=1.0,
+        help="Cell-loss weight in loss = alpha * loss_cell + beta * loss_gene",
+    )
+    parser.add_argument(
+        "--beta",
+        type=float,
+        default=1.0,
+        help="Gene-loss weight in loss = alpha * loss_cell + beta * loss_gene",
+    )
+    parser.add_argument(
+        "--data-root",
+        default="data_demo",
+        help="Data root (repository-relative or absolute)",
+    )
+    parser.add_argument(
+        "--result-root",
+        default="check",
+        help="Root directory for training outputs",
+    )
+    parser.add_argument(
+        "--pretrained-model",
+        default="demo_model",
+        help="Directory containing the pretrained Geneformer backbone",
+    )
+    parser.add_argument(
+        "--tasks",
+        choices=("class", "regression"),
+        default="class",
+        help="Task type",
+    )
+    parser.add_argument("--epochs", type=int, default=10)
+    parser.add_argument("--learning-rate", type=float, default=5e-2)
+    parser.add_argument("--batch-size", type=int, default=20)
+    parser.add_argument("--subsample-size", type=int, default=10_000)
+    parser.add_argument("--freeze-layers", type=int, default=4)
+    parser.add_argument("--num-proc", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--metadata-mode",
+        choices=("portable", "full"),
+        default="portable",
+        help="How paths are stored in run_config.json: 'portable' stores "
+        "relative paths/basenames, 'full' stores the exact caller paths",
+    )
+    args = parser.parse_args(argv)
+    if args.alpha < 0 or args.beta < 0:
+        parser.error("--alpha and --beta must be non-negative")
+    return args
+
+
 if __name__ == "__main__":
-    organ = "skin"
-    data_info = pd.read_csv(f"data_demo/senescence/{organ}/data_information.csv")
-    cl_num = int(data_info["cy_num"].tolist()[0])
-    main(organ, cl_num)
+    args = parse_args()
+    if args.cl_num is None:
+        data_info_path = os.path.join(
+            args.data_root, "senescence", args.organ, "data_information.csv"
+        )
+        data_info = pd.read_csv(data_info_path)
+        cl_num = int(data_info["cy_num"].tolist()[0])
+    else:
+        cl_num = args.cl_num
+    main(
+        organ=args.organ,
+        cl_num=cl_num,
+        alpha=args.alpha,
+        beta=args.beta,
+        data_root=args.data_root,
+        result_root=args.result_root,
+        pretrained_model=args.pretrained_model,
+        tasks=args.tasks,
+        epochs=args.epochs,
+        learning_rate=args.learning_rate,
+        batch_size=args.batch_size,
+        subsample_size=args.subsample_size,
+        freeze_layers=args.freeze_layers,
+        num_proc=args.num_proc,
+        seed=args.seed,
+        metadata_mode=args.metadata_mode,
+    )

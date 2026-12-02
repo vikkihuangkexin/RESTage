@@ -1,0 +1,128 @@
+{
+ "header": {
+  "type": "esummary",
+  "version": "0.3"
+ },
+ "result": {
+  "uids": [
+   "200334314",
+   "200305039"
+  ],
+  "200334314": {
+   "uid": "200334314",
+   "accession": "GSE334314",
+   "gds": "",
+   "title": "MED19 Knockdown Induces G1 Cell-Cycle Arrest Through Downregulation of AREG and CKS1B in Lung and Breast Cancer Cells",
+   "summary": "Mediator complex subunit 19 (MED19), a component of the Mediator complex, has recently emerged as a potential regulator of cancer progression; however, its downstream transcriptional programs remain poorly understood. In this study, we investigated the functional role of MED19 across a panel of 20 human cancer cell lines. siRNA-mediated knockdown (KD) screening identified A549 lung cancer and MCF-7 breast cancer cells as highly sensitive to MED19 KD, resulting in significant reduction in cell viability. Flow cytometric analysis further demonstrated that MED19 KD induced G1 phase arrest, indicating a critical role for MED19 in G1/S phase progression. To identify downstream targets of MED19, RNA sequencing (RNA-seq) was performed following MED19 KD in A549 and MCF-7 cells. Differential expression, Gene Ontology (GO) analyses, and chromosome view, identified Amphiregulin (AREG) and Cyclin-Dependent Kinase Regulatory Subunit 1B (CKS1B) as candidate downstream targets in A549 and MCF-7 cells, respectively. Functional validation revealed that KD of AREG and CKS1B significantly reduced cell proliferation and recapitulated the MED19-induced G1 arrest phenotype. Furthermore, ectopic overexpression of AREG and CKS1B partially rescued the cell cycle defects caused by MED19 depletion. Collectively, these findings identify MED19 as a context-dependent regulator of cancer cell proliferation and G1/S phase progression through distinct downstream transcriptional programs.",
+   "gpl": "15520",
+   "gse": "334314",
+   "taxon": "Homo sapiens",
+   "entrytype": "GSE",
+   "gdstype": "Expression profiling by high throughput sequencing",
+   "ptechtype": "",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2026/11/18",
+   "suppfile": "BW, CSV",
+   "samples": [
+    {
+     "accession": "GSM9785276",
+     "title": "Gene expression in sicontrol treated A549 cell line"
+    },
+    {
+     "accession": "GSM9785279",
+     "title": "Gene expression in sicontrol treated MCF7 cell line"
+    },
+    {
+     "accession": "GSM9785280",
+     "title": "Gene expression in siMed19-1  treated MCF7 cell line"
+    },
+    {
+     "accession": "GSM9785277",
+     "title": "Gene expression in siMed19-1  treated A549 cell line"
+    },
+    {
+     "accession": "GSM9785281",
+     "title": "Gene expression in siMed19-2 treated MCF7 cell line"
+    },
+    {
+     "accession": "GSM9785278",
+     "title": "Gene expression in siMed19-2 treated A549 cell line"
+    }
+   ],
+   "relations": [],
+   "extrelations": [],
+   "n_samples": 6,
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [
+    "43028249"
+   ],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE334nnn/GSE334314/",
+   "geo2r": "no",
+   "bioproject": "PRJNA1474583"
+  },
+  "200305039": {
+   "uid": "200305039",
+   "accession": "GSE305039",
+   "gds": "",
+   "title": "Smoking promotes the progression of colorectal cancer via CKAP2L/STAT3/AREG/EGFR axis",
+   "summary": "Smoking is a major risk factor for colorectal cancer (CRC). But the underlying molecular mechanisms by which smoking promotes CRC remain unclear. The positive association between smoking and CRC was confirmed by both cross-sectional study and mendelian randomization analyses. RNA-seq sequencing and bioinformatics analysis were conducted to identify the key genes involved in smoking-induced CRC progression. After treatment with cigarette smoke extract (CSE) in CRC cells, cell proliferation and metastasis were enhanced. Subsequently, we isolated the total RNA of HCT116 cells treated with CSE and subjected it to the RNA-seq to explore the differentially expressed genes.",
+   "gpl": "16791",
+   "gse": "305039",
+   "taxon": "Homo sapiens",
+   "entrytype": "GSE",
+   "gdstype": "Expression profiling by high throughput sequencing",
+   "ptechtype": "",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2026/01/20",
+   "suppfile": "TXT",
+   "samples": [
+    {
+     "accession": "GSM9161373",
+     "title": "HCT116-CSE-1"
+    },
+    {
+     "accession": "GSM9161370",
+     "title": "HCT116-1"
+    },
+    {
+     "accession": "GSM9161371",
+     "title": "HCT116-2"
+    },
+    {
+     "accession": "GSM9161374",
+     "title": "HCT116-CSE-2"
+    },
+    {
+     "accession": "GSM9161372",
+     "title": "HCT116-3"
+    },
+    {
+     "accession": "GSM9161375",
+     "title": "HCT116-CSE-3"
+    }
+   ],
+   "relations": [],
+   "extrelations": [],
+   "n_samples": 6,
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [
+    "41823522"
+   ],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE305nnn/GSE305039/",
+   "geo2r": "no",
+   "bioproject": "PRJNA1304274"
+  }
+ }
+}

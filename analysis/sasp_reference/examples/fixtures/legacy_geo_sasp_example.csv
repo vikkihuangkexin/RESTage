@@ -1,0 +1,74 @@
+choose,GSEGPL,Title,Summary,Overall_design,All,Organism,Samples,Experiment_type,Status,annotation,GSE,Platforms,Sample List,Files,FTP,HTTP,Unnamed: 18,Unnamed: 19,Unnamed: 20
+Amphiregulin,GSE148800GPL16791,The effect of knockdown of amphiregulin or SGK3 on global gene expression in letrozole resistant bre,"LET-R cells were reversely transfected with siRNA negative control, AREG siRNA or SGK3 siRNA for 48 ",,,Homo sapiens,9,Expression profiling by high throughput sequencing,20200423,,GSE148800,GPL16791,"siNC_1_LETR
+siNC_2_LETR
+siNC_3_LETR
+siSGK3_1_LETR
+siSGK3_2_LETR
+siSGK3_3_LETR
+siAREG_1_LETR
+siAREG_2_LETR
+siAREG_3_LETR
+",,"ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE148nnn/GSE148800/suppl/GSE148800%5FRPKM%5Ftable%2Etxt%2Egz
+","/geo/download/?acc=GSE148800&amp;format=file&amp;file=GSE148800%5FRPKM%5Ftable%2Etxt%2Egz
+",,,
+AREG,GSE116864GPL20795,Transcriptomic Reprogramming of Prostate Cancer Cells Driven by Stroma-Derived AREG,Recent advances in next generation sequencing (NGS) has revolutionized systems-based analysis of cel,,,Homo sapiens,12,Expression profiling by high throughput sequencing,20190101,,GSE116864,GPL20795,"PC3_control_01
+PC3_control_02
+PC3_control_03
+PC3_AREG_01
+PC3_AREG_02
+PC3_AREG_03
+DU145_control_01
+DU145_control_02
+DU145_control_03
+DU145_AREG_01
+DU145_AREG_02
+DU145_AREG_03
+","GSE116864_Prostate_cellines_PC3_AREGVsCTRL.FPKM.txt.gz
+","ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE116nnn/GSE116864/suppl/GSE116864%5FProstate%5Fcellines%5FDU145%5FAREGVsCTRL%2EFPKM%2Etxt%2Egz
+ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE116nnn/GSE116864/suppl/GSE116864%5FProstate%5Fcellines%5FPC3%5FAREGVsCTRL%2EFPKM%2Etxt%2Egz
+","/geo/download/?acc=GSE116864&amp;format=file&amp;file=GSE116864%5FProstate%5Fcellines%5FDU145%5FAREGVsCTRL%2EFPKM%2Etxt%2Egz
+/geo/download/?acc=GSE116864&amp;format=file&amp;file=GSE116864%5FProstate%5Fcellines%5FPC3%5FAREGVsCTRL%2EFPKM%2Etxt%2Egz
+",,,
+IL6,GSE102904GPL16791,"Neuronal EphB1 induces STAT3 activation in astrocytes, which is impaired in ALS models",This SuperSeries is composed of the SubSeries listed below.,,,Homo sapiens,9,Expression profiling by high throughput sequencing,20170901,,GSE102904,GPL16791,"Illumina HiSeq 2500 (Mus musculus)
+SOD1 D90A rep 1 (Hs)
+SOD1 D90A rep 2 (Hs)
+SOD1 D90A rep 3 (Hs)
+Untreated rep 1 (Mm)
+Untreated rep 2 (Mm)
+IL6 treated rep 1 (Mm)
+IL6 treated rep 2 (Mm)
+EphB1 treated rep 1 (Mm)
+EphB1 treated rep 2 (Mm)
+Neuronal EphB1 induces STAT3 activation in astrocytes, which is impaired in ALS models [Hs]
+Neuronal EphB1 induces STAT3 activation in astrocytes, which is impaired in ALS models [Mm]
+",,,"/geo/download/?acc=GSE102904&amp;format=file
+",,,
+TGFB,GSE171331GPL20301,Non-adhesive alginate promotes further differentiation and models fibrosis of human lung organoids i,Human lung organoids (HLOs) are enabling the study of human lung development and disease by modellin,,,Homo sapiens,2,Expression profiling by high throughput sequencing,20230104,,GSE171331,GPL20301,"Alginate HLO - control
+Alginate HLO - TGFB treated
+",,,"/geo/download/?acc=GSE171331&amp;format=file
+",,,
+MMPs,GSE133338GPL17692,"The zingerone analog, acetyl zingerone, bolsters matrisome synthesis, inhibits MMPs, and represses I",Zingerone (Z) is a phenolic alkanone derived from natural sources with anti-inflammatory and antioxi,,,Homo sapiens,6,Expression profiling by array,20190926,,GSE133338,GPL17692,"EpiDerm FT (RHE), CTL, replicate 1, strip 1
+EpiDerm FT (RHE), CTL, replicate 1, strip 2
+EpiDerm FT (RHE), CTL, replicate 1, strip 3
+EpiDerm FT (RHE), Z, replicate 1, strip 1
+EpiDerm FT (RHE), Z, replicate 1, strip 2
+EpiDerm FT (RHE), Z, replicate 1, strip 3
+The zingerone analog, acetyl zingerone, bolsters matrisome synthesis, inhibits MMPs, and represses IL-17A target gene expression
+",,,"/geo/download/?acc=GSE133338&amp;format=file
+",,,
+Angiogenin,GSE109427GPL16288,Angiogenin/ribonuclease 5 is an EGFR ligand and a serum biomarker for erlotinib sensitivity in pancr,Pancreatic ribonuclease (RNase) is a secreted enzyme critical for host defense. We discover an intri,,,Homo sapiens,14,Expression profiling by high throughput sequencing,20180418,,GSE109427,GPL16288,"Panc-1_mock
+Panc-1_ANG/hRNase5_1hr
+Panc-1_ANG/hRNase5_5hr
+Panc-1_ANG/hRNase5_24hr
+Panc-1_EGF_1hr
+Panc-1_EGF_5hr
+Panc-1_EGF_24hr
+AsPC-1_mock
+AsPC-1_ANG/hRNase5_1hr
+AsPC-1_ANG/hRNase5_5hr
+AsPC-1_ANG/hRNase5_24hr
+AsPC-1_EGF_1hr
+AsPC-1_EGF_5hr
+AsPC-1_EGF_24hr
+",,,"/geo/download/?acc=GSE109427&amp;format=file
+",,,

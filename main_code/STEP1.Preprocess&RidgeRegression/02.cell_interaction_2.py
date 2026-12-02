@@ -1,17 +1,27 @@
 import os
-import sys
 import pandas as pd
 import numpy as np
-import pathlib
-import getopt
-import string
-import scipy
+from pathlib import Path
 
-sys.path.append("data_demo/senescence")
 import fun_def
 import anndata
 
-organ = "skin"
+repo_root = Path(__file__).resolve().parents[2]
+data_root_value = os.environ.get("RESTAGE_DATA_ROOT")
+data_root = Path(data_root_value).expanduser() if data_root_value else repo_root / "data_demo"
+if not data_root.is_absolute():
+    data_root = repo_root / data_root
+data_root = data_root.resolve()
+reference_root_value = os.environ.get("RESTAGE_REFERENCE_ROOT")
+reference_root = Path(reference_root_value).expanduser() if reference_root_value else data_root
+if not reference_root.is_absolute():
+    reference_root = repo_root / reference_root
+reference_root = reference_root.resolve()
+organ = os.environ.get("RESTAGE_ORGAN", "")
+if not organ:
+    raise SystemExit("Set RESTAGE_ORGAN to the input organ/cohort name before running this script.")
+senescence_dir = data_root / "senescence" / organ
+interaction_dir = senescence_dir / "cell_interaction"
 
 def new_split_subsets(y):
     # split column names by underscore and group columns by the second field (sample id)
@@ -19,26 +29,26 @@ def new_split_subsets(y):
     result = y.groupby(flag_group, axis=1)
     return result
 
-# create output folder for per-sample cell interaction results
-out_dir = f"data_demo/senescence/{organ}/cell_interaction/sample"
-if not os.path.exists(out_dir):
-    os.makedirs(out_dir)
+# Create the output folder for per-sample cell interaction results.
+out_dir = interaction_dir / "sample"
+out_dir.mkdir(parents=True, exist_ok=True)
 
-fpath = out_dir + "/"
+fpath = out_dir
 verbose_flag = False
 
 # read expression matrices for T cells and SASP cells
-t_cell_exp = pd.read_csv(f"data_demo/senescence/{organ}/T_cell_counts.txt", sep="\t", index_col=0)
-sasp_cell_exp = pd.read_csv(f"data_demo/senescence/{organ}/SASP_counts.txt", sep="\t", index_col=0)
+t_cell_exp = pd.read_csv(senescence_dir / "T_cell_counts.txt", sep="\t", index_col=0)
+sasp_cell_exp = pd.read_csv(senescence_dir / "SASP_counts.txt", sep="\t", index_col=0)
 
 # remove overlapping cells (cells labeled both as T and SASP)
 common_cells = t_cell_exp.columns.intersection(sasp_cell_exp.columns)
 if len(common_cells) > 0:
     t_cell_exp = t_cell_exp.drop(columns=common_cells)
 
-# normalize using project function (assumes fun_def.my_norm returns a DataFrame)
-t_cell_exp = fun_def.my_norm(t_cell_exp, filter=False)
-sasp_cell_exp = fun_def.my_norm(sasp_cell_exp, filter=False)
+# normalize using the project helper in fun_def.py
+# (assumes fun_def._norm returns a DataFrame)
+t_cell_exp = fun_def._norm(t_cell_exp, filter=False)
+sasp_cell_exp = fun_def._norm(sasp_cell_exp, filter=False)
 
 # split matrices by sample (group columns by sample id extracted from column names)
 t_cell_exp_group = new_split_subsets(t_cell_exp)
@@ -48,7 +58,7 @@ sasp_cell_exp_group = new_split_subsets(sasp_cell_exp)
 common_group = set(t_cell_exp_group.groups.keys()).intersection(set(sasp_cell_exp_group.groups.keys()))
 
 # read ligand-receptor pairs (expects file with at least two columns for ligand and receptor)
-ligand_and_receptor = pd.read_csv("data_demo/human_lr_pair.txt", sep="\t", header=None)
+ligand_and_receptor = pd.read_csv(reference_root / "human_lr_pair.txt", sep="\t", header=None)
 ligand_and_receptor_list = ligand_and_receptor.iloc[:, 1:3].copy()
 ligand_and_receptor_list.columns = ['ligand', 'receptor']
 
@@ -83,4 +93,4 @@ for name in sorted(common_group):
     data = np.array(merge)
     cor_result = pd.DataFrame(data=data, columns=t_sub.columns)
     cor_result.index = sasp_sub.columns
-    cor_result.to_csv(f"{fpath}{name}.txt", sep="\t")
+    cor_result.to_csv(fpath / f"{name}.txt", sep="\t")

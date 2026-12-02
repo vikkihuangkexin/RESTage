@@ -7,8 +7,11 @@ library(dplyr)
 library(tidyr)
 library(org.Hs.eg.db)
 
-organ <- 'skin'
-inter_threshold <- '15'
+organ <- Sys.getenv("RESTAGE_ORGAN", unset = "")
+if (!nzchar(organ)) {
+  stop("Set RESTAGE_ORGAN to the input organ/cohort name before running this script.")
+}
+inter_threshold <- "15"
 
 cylist <- read.table('data_demo/cytokine_list.txt',sep=',',header=T)
 setwd(paste0('data_demo/data_impute'))

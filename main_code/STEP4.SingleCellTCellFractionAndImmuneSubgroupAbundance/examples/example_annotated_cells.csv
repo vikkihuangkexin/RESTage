@@ -1,0 +1,19 @@
+sample,patient,cell_type,lineage,is_immune,MARKER
+S1,P1,CD8+ T cell,T,TRUE,0
+S1,P1,CD8+ T cell,T,TRUE,2
+S1,P1,CD4+ T cell,T,TRUE,0
+S1,P1,Classical monocyte,Myeloid,TRUE,0
+S1,P1,Alveolar macrophage,Myeloid,TRUE,0
+S1,P1,Epithelial cell,NonImmune,FALSE,0
+S2,P2,CD8+ T cell,T,TRUE,1
+S2,P2,CD8+ T cell,T,TRUE,3
+S2,P2,CD8+ T cell,T,TRUE,0
+S2,P2,Classical monocyte,Myeloid,TRUE,0
+S2,P2,Classical monocyte,Myeloid,TRUE,0
+S2,P2,Alveolar macrophage,Myeloid,TRUE,0
+S2,P2,Epithelial cell,NonImmune,FALSE,1
+S3,P3,CD8+ T cell,T,TRUE,0
+S3,P3,CD4+ T cell,T,TRUE,0
+S3,P3,Classical monocyte,Myeloid,TRUE,0
+S3,P3,cDC1,DC,TRUE,0
+S3,P3,Epithelial cell,NonImmune,FALSE,0

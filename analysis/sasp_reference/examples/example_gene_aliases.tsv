@@ -1,0 +1,29 @@
+query_term	gene_symbol	symbol_status	note
+Angiogenin	ANG	alias	legacy query term
+Amphiregulin	AREG	alias	legacy query term
+Epiregulin	EREG	alias	legacy query term
+Fibronectin	FN1	alias	legacy query term
+GP130	IL6ST	alias	legacy query term
+GRO	CXCL1	alias	legacy query term
+Heregulin	NRG1	alias	legacy query term
+IL8	CXCL8	alias	legacy query term
+KGF	FGF7	alias	legacy query term
+MCP-2	CCL8	alias	legacy query term
+MCP-4	CCL13	alias	legacy query term
+PIGF	PGF	alias	legacy query term
+SCF	KITLG	alias	legacy query term
+SDF-1	CXCL12	alias	legacy query term
+TGFB	TGFB1	alias	family name, TGFB1 is the usual SASP member
+TNFA	TNF	alias	legacy query term
+TRAIL	TNFSF10	alias	legacy query term
+bFGF	FGF2	alias	legacy query term
+uPA	PLAU	alias	legacy query term
+uPAR	PLAUR	alias	legacy query term
+OPG	TNFRSF11B	alias	legacy query term
+IL1	IL1B	alias	family term mapped to IL1B as the common SASP member; confirm per context
+MMPs		non_symbol	enzyme family, not a gene symbol
+PGE2		non_symbol	metabolite, not a gene symbol
+ROS		non_symbol	chemical species, not a gene symbol
+collagen		non_symbol	protein family, not a gene symbol
+laminin		non_symbol	protein family, not a gene symbol
+TIMP1	TIMP1	canonical	self-mapping kept for clarity

@@ -5,14 +5,35 @@ library(stringr)
 library(Matrix)
 library(dplyr)
 
-setwd('data_demo')
-dir.create('data_impute')
+# Resolve paths from this script so execution does not depend on the caller's
+# current working directory.
+script_arg <- grep("^--file=", commandArgs(), value = TRUE)
+if (!length(script_arg)) {
+  stop("Run this script with Rscript so its repository-relative paths can be resolved.")
+}
+script_dir <- dirname(normalizePath(sub("^--file=", "", script_arg[[1]])))
+repo_root <- normalizePath(file.path(script_dir, "../.."))
+data_root <- Sys.getenv("RESTAGE_DATA_ROOT", unset = file.path(repo_root, "data_demo"))
+if (!nzchar(data_root)) {
+  data_root <- file.path(repo_root, "data_demo")
+}
+if (!grepl("^(/|[A-Za-z]:)", data_root)) {
+  data_root <- file.path(repo_root, data_root)
+}
+data_root <- normalizePath(path.expand(data_root), mustWork = FALSE)
+organ <- Sys.getenv("RESTAGE_ORGAN", unset = "")
+if (!nzchar(organ)) {
+  stop("Set RESTAGE_ORGAN to the input organ/cohort name before running this script.")
+}
+
+impute_dir <- file.path(data_root, "data_impute")
+dir.create(impute_dir, recursive = TRUE, showWarnings = FALSE)
+setwd(data_root)
 #####Load data####
-seurat <- readRDS('data_impute/skin_ori.rds')
-organ='skin'
+processed <- readRDS(file.path("data_impute", paste0(organ, "_ori.rds")))
 
 ###Quality Control
-dir.create('QC')
+dir.create(file.path(data_root, "QC"), recursive = TRUE, showWarnings = FALSE)
 processed[["percent.mt"]] <- PercentageFeatureSet(processed,
                                                              pattern = "^MT-")
 pdf(paste0("QC/QC-VlnPlot.pdf"),width = 8,height = 4.5)
@@ -26,7 +47,9 @@ rna.freq <- do.call("cbind", tapply(processed@meta.data$nCount_RNA,processed@met
 mt.freq <- do.call("cbind", tapply(processed@meta.data$percent.mt,processed@meta.data$orig.ident,quantile,probs=seq(0,1,0.05)))
 freq.combine <- as.data.frame(cbind(gene.freq,rna.freq,mt.freq))
 colnames(freq.combine) <- c("Count_Gene","Count_RNA","MT_percent")
-View(freq.combine)
+if (interactive()) {
+  View(freq.combine)
+}
 write.table(freq.combine,file = paste0("QC/QC-gene_frequency.txt"),quote = F,sep = "\t")
 rm(gene.freq,rna.freq,mt.freq)
 

@@ -1,38 +1,57 @@
-import os, sys, pandas, numpy, pathlib, getopt
+import os
+from pathlib import Path
+
+import pandas
+import numpy
 import CytoSig
-sys.path.append("data_demo/senescence")
 import fun_def
-from scipy import stats
-from statsmodels.stats.multitest import multipletests
+
+
+repo_root = Path(__file__).resolve().parents[2]
+data_root_value = os.environ.get("RESTAGE_DATA_ROOT")
+data_root = Path(data_root_value).expanduser() if data_root_value else repo_root / "data_demo"
+if not data_root.is_absolute():
+    data_root = repo_root / data_root
+data_root = data_root.resolve()
+reference_root_value = os.environ.get("RESTAGE_REFERENCE_ROOT")
+reference_root = Path(reference_root_value).expanduser() if reference_root_value else data_root
+if not reference_root.is_absolute():
+    reference_root = repo_root / reference_root
+reference_root = reference_root.resolve()
+organ = os.environ.get("RESTAGE_ORGAN", "")
+if not organ:
+    raise SystemExit("Set RESTAGE_ORGAN to the input organ/cohort name before running this script.")
 
 err_tol = 1e-8
 verbose_flag = False
 inter_threshold = "15"
-organ = "skin"
 CellType='T'
-if not os.path.exists("data_demo/senescence/"+organ+"/no_filtered/max_min_index_"+inter_threshold+"/"):
-    os.makedirs("data_demo/senescence/"+organ+"/no_filtered/max_min_index_"+inter_threshold+"/")
-fpath = "data_demo/senescence/"+organ+"/no_filtered/max_min_index_"+inter_threshold+"/"
+fpath = data_root / "senescence" / organ / "no_filtered" / f"max_min_index_{inter_threshold}"
+fpath.mkdir(parents=True, exist_ok=True)
 print(fpath)
-####更新了4个细胞因子的特征矩阵
-#signature = pandas.read_csv("/data_d/ZLX/github_program/CytoSig-master/CytoSig/signature.centroid", sep='\t', index_col=0)
-signature = pandas.read_csv("data_demo/senescence/sasp_matrix.txt", sep='\t', index_col=0)
-t_cell_exp = pandas.read_csv("data_demo/senescence/"+organ+"/"+CellType+"_cell_counts.txt", sep="\t")
-sasp_cell_exp = pandas.read_csv("data_demo/senescence/"+organ+"/SASP_counts.txt", sep="\t")
-##去除免疫细胞里的衰老细胞
+# The cytokine signature matrix is a project input.
+signature = pandas.read_csv(data_root / "senescence" / "sasp_matrix.txt", sep='\t', index_col=0)
+t_cell_exp = pandas.read_csv(data_root / "senescence" / organ / f"{CellType}_cell_counts.txt",
+                             sep="\t", index_col=0)
+sasp_cell_exp = pandas.read_csv(data_root / "senescence" / organ / "SASP_counts.txt",
+                                sep="\t", index_col=0)
+# Exclude cells present in both the T-cell and SASP matrices.
 common_cells = t_cell_exp.columns.intersection(sasp_cell_exp.columns)
 t_cell_exp = t_cell_exp.drop(columns=common_cells)
-chosen_cell = pandas.read_csv("data_demo/senescence/"+organ+"/cell_interaction/max_min_merge_"+inter_threshold+".txt", sep="\t")
-if not "." in t_cell_exp.columns[1]:
-    chosen_cell.columns = chosen_cell.columns.str.replace("[.]", "-")
+chosen_cell = pandas.read_csv(
+    data_root / "senescence" / organ / "cell_interaction" /
+    f"max_min_merge_{inter_threshold}.txt", sep="\t"
+)
+if len(t_cell_exp.columns) and "." not in t_cell_exp.columns[0]:
+    chosen_cell.columns = chosen_cell.columns.str.replace(".", "-", regex=False)
 t_cell_exp_2 = t_cell_exp.loc[:, chosen_cell.columns]
-expression = fun_def._norm(t_cell_exp_2, filter=False, centralize=True)###对应文件夹filtered和no_filtered
+expression = fun_def._norm(t_cell_exp_2, filter=False, centralize=True)
 print(expression.shape)
 print(chosen_cell.shape)
 
 def profile_geneset_signature(expression,CellType):
     signature = []
-    fin = open(f'data_demo/Tres_{CellType}.kegg')
+    fin = open(reference_root / f'Tres_{CellType}.kegg')
     for l in fin:
         fields = l.strip().split('\t')
 
@@ -49,7 +68,7 @@ def profile_geneset_signature(expression,CellType):
     background = signature.mean(axis=1)
     background.name = 'study bias'
 
-    X = signature.loc[:, [f'_{CellType}_CELL_ACTIVATION']].mean(axis=1)
+    X = signature.loc[:, [f'MY_{CellType}_CELL_ACTIVATION']].mean(axis=1)
     X.name = 'Proliferation'
 
     X = pandas.concat([background, X], axis=1, join='inner')
@@ -91,8 +110,8 @@ def interaction_test(expression, X, y):
 result_signaling = fun_def.ridge_significance_test(signature, expression, alpha=1E4, verbose=verbose_flag)
 # get the z-scores
 result_signaling = result_signaling[2]
-result_signaling.to_csv(fpath+"cytosig_activity.txt", sep="\t")
+result_signaling.to_csv(fpath / "cytosig_activity.txt", sep="\t")
 ###############################################################
 # compute proliferation signature
 result_prolifertion = profile_geneset_signature(expression,CellType)
-result_prolifertion.to_csv(fpath+"geneset_signature.txt", sep="\t")
+result_prolifertion.to_csv(fpath / "geneset_signature.txt", sep="\t")

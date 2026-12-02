@@ -1,0 +1,11 @@
+cluster	label
+T_0	CD4+ T cell
+T_1	CD8+ T cell
+T_2	Regulatory T cell
+T_3	Gamma-delta T cell
+M_0	Classical monocyte
+M_1	M2 macrophage
+M_2	Dendritic cell
+B_0	Naive B cell
+B_1	Memory B cell
+B_2	Plasma cell

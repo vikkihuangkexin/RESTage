@@ -1,83 +1,103 @@
 import os
-import numpy as np
+import pickle
+from pathlib import Path
+
 import pandas as pd
-import seaborn as sns
 import shap
-from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestRegressor
-from sklearn.linear_model import ridge_regression, LinearRegression
+from sklearn.model_selection import GridSearchCV, train_test_split
+from sklearn.neural_network import MLPRegressor
+from sklearn.svm import SVR
+from sklearn.linear_model import LinearRegression
 
 
-def linear_interaction_input(x):
-    cy = x.loc[:, [c for c in x.columns if c.startswith('cy')]]
-    genes = x.loc[:, [c for c in x.columns if c.startswith('ge')]]
-    cy_value = cy.iloc[:, 0]
-    for gene in genes.columns:
-        values = genes.loc[:, gene]
-        x.loc[:, f'Interaction_{cy.columns.tolist()[0].split("_")[1]}_{gene.split("_")[1]}'] = cy_value * values
-    return x
-
-organ = 'skin'
-cell_type = 'T'
-output_dir = r'model path/att_map'
-dataPath = fr'data_demo/senescenc/{organ}/shap/input/{cell_type}'
-if not os.path.exists(resultPath):
-    os.makedirs(resultPath)
-
-cy_list = list(set([f.split('_')[0] for f in os.listdir(dataPath)]))
-cy_list.sort()
-
-param_grid = {'C': [1]}
-svr = SVR(kernel='linear')
-grid_search = GridSearchCV(svr, param_grid, n_jobs=-1)
-models = {'MLP': MLPRegressor(hidden_layer_sizes=(100, 100), solver="lbfgs", alpha=1e-2, random_state=42),
-          'SVR': grid_search,
-          'RF': RandomForestRegressor(random_state=42),
-          'LR': LinearRegression(n_jobs=-1)}
-
-model_list = list(models.keys())
-for model_name in model_list:
-    resultPath = fr'data_demo/senescenc/{organ}/shap/result/{model_name}/{cell_type}'
-    if not os.path.exists(resultPath):
-        os.makedirs(resultPath)
-    Xdata = []
-    for cy in cy_list:
-        # Read the data
-        df = pd.read_csv(os.path.join(dataPath, f"{cy}_input.csv"), index_col=False)
-        df.set_index(df.iloc[:, 0], inplace=True)
-        df.dropna(axis=1, inplace=True)
-        X = df.drop(columns=[f'activate', 'Unnamed: 0'])
-        Xdata.append(X)
-        y = df[f'activate']
-    Xdata = pd.concat(Xdata, axis=1)
-    Xdata.sort_index(axis=1, ascending=True, inplace=True)
-    Xdata = Xdata.loc[:, ~Xdata.columns.duplicated()]
-    X = Xdata
-    fetures_num = len(Xdata.columns)
-    interaction = pd.read_csv(os.path.join(output_dir, f'att_map_{cell_type}-Cell_Top20InMap.csv'))
-    interactions = interaction['cy'].astype(str) + '~' + interaction['gene']
-
-    X = linear_interaction_input(X, list(interactions))
-    Y = y
-    X_train, X_test, y_train, y_test = train_test_split(X, Y, test_size=0.33, random_state=42)
-
-    regressor = models[model_name]
-    regressor.fit(X_train, y_train)
+def add_interaction_features(features, interactions):
+    features = features.copy()
+    for interaction in interactions:
+        cytokine, gene = interaction.split("~", maxsplit=1)
+        cytokine_column = f"cytosig_{cytokine}"
+        gene_column = f"gene_{gene}"
+        if cytokine_column not in features.columns or gene_column not in features.columns:
+            raise ValueError(f"Missing predictor columns for interaction {interaction!r}.")
+        features[f"Interaction_{cytokine}_{gene}"] = (
+            features[cytokine_column] * features[gene_column]
+        )
+    return features
 
 
-    X_train_summary = shap.kmeans(X_train, 10)
-    explainer = shap.Explainer(regressor, X_train)
-    shap_values = explainer(X)
-    shap_interaction_values = shap_values[:, fetures_num:]
-    # Identify column indices for 'cytosig_' and 'gene_'
-    cytosig_indices = [i for i, col in enumerate(X.columns) if col.startswith('cytosig_')]
-    gene_indices = [i for i, col in enumerate(X.columns) if col.startswith('gene_')]
+repo_root = Path(__file__).resolve().parents[2]
+organ = os.environ.get("RESTAGE_ORGAN", "")
+if not organ:
+    raise SystemExit("Set RESTAGE_ORGAN to the input organ/cohort name before running this script.")
 
-    all_interaction_values_df = pd.DataFrame(columns=X.columns[fetures_num:], data=shap_interaction_values)
+data_root = Path(os.environ.get("RESTAGE_DATA_ROOT", repo_root / "data_demo")).expanduser()
+if not data_root.is_absolute():
+    data_root = repo_root / data_root
+data_root = data_root.resolve()
+output_root = Path(os.environ.get("RESTAGE_OUTPUT_ROOT", data_root)).expanduser()
+if not output_root.is_absolute():
+    output_root = repo_root / output_root
+output_root = output_root.resolve()
 
-    all_interaction_values_df.to_csv(os.path.join(resultPath, f"shap_interaction_FULL.csv"), index=False)
+cell_type = "T"
+shap_dir = output_root / "senescence" / organ / "shap"
+input_dir = shap_dir / "input" / cell_type
+interaction_path = shap_dir / "by_map" / f"att_map_{cell_type}-Cell_Top20InMap.csv"
+result_root = shap_dir / "result"
+input_files = sorted(input_dir.glob("*_input.csv"))
+if not input_files:
+    raise FileNotFoundError(f"No SHAP input files found in: {input_dir}")
 
-    import pickle
+designs = []
+activation = None
+for input_file in input_files:
+    design = pd.read_csv(input_file, index_col=0)
+    if "activate" not in design.columns:
+        raise ValueError(f"Missing 'activate' response column in {input_file}")
+    response = design["activate"]
+    if activation is None:
+        activation = response
+    elif not activation.equals(response):
+        raise ValueError("Activation response values differ between the SHAP input files.")
+    designs.append(design.drop(columns="activate"))
 
-    with open(os.path.join(resultPath, f"explainer.pkl"), 'wb') as f:
-        pickle.dump(explainer, f)
+features = pd.concat(designs, axis=1)
+features = features.loc[:, ~features.columns.duplicated()]
+features.sort_index(axis=1, inplace=True)
+features, activation = features.align(activation, join="inner", axis=0)
+interaction_table = pd.read_csv(interaction_path)
+interactions = (
+    interaction_table["cy"].astype(str) + "~" + interaction_table["gene"].astype(str)
+).tolist()
+feature_count = features.shape[1]
+features = add_interaction_features(features, interactions)
+
+x_train, _, y_train, _ = train_test_split(
+    features, activation, test_size=0.33, random_state=42
+)
+models = {
+    "MLP": MLPRegressor(
+        hidden_layer_sizes=(100, 100), solver="lbfgs", alpha=1e-2, random_state=42
+    ),
+    "SVR": GridSearchCV(SVR(kernel="linear"), {"C": [1]}, n_jobs=-1),
+    "RF": RandomForestRegressor(random_state=42),
+    "LR": LinearRegression(n_jobs=-1),
+}
+
+for model_name, regressor in models.items():
+    regressor.fit(x_train, y_train)
+    explainer = shap.Explainer(regressor, x_train)
+    shap_values = explainer(features)
+    interaction_values = shap_values.values[:, feature_count:]
+
+    result_dir = result_root / model_name / cell_type
+    result_dir.mkdir(parents=True, exist_ok=True)
+    interaction_frame = pd.DataFrame(
+        interaction_values,
+        index=features.index,
+        columns=features.columns[feature_count:],
+    )
+    interaction_frame.to_csv(result_dir / "shap_interaction_FULL.csv", index_label="sample_id")
+
+    with (result_dir / "explainer.pkl").open("wb") as output_file:
+        pickle.dump(explainer, output_file)

@@ -1,52 +1,71 @@
+import os
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
-import os
 
-def _norm(y, filter = False, centralize = False):
-    zero_ratio = 0.95
-    min_count = 1000
-    if filter:
-        # filter bad genes
-        y = y.loc[(y == 0).mean(axis=1) < zero_ratio]
-        # filter bad cell barcodes
-        y = y.loc[:, y.sum() >= min_count]
-    size_factor = 1E5 / y.sum()
-    y *= size_factor
-    y = numpy.log2(y + 1)
-    if centralize:
-        background = y.mean(axis=1)
-        y = y.subtract(background, axis=0)
-    return y
-data_path = r'data_demo/senescence'
-organ = 'skin'
-data_info = pd.read_csv(f'data_demo/senescence/{organ}/data_information.csv')
-cell_types = data_info['cell_type'].dropna().tolist()
-threshold = int(data_info['threshold'].tolist()[0])
-cell_activate = pd.read_csv(rf'{data_path}/{organ}/no_filtered/max_min_index_{threshold}/geneset_signature.txt',sep='\t',index_col=0)
-sasp_activate = pd.read_csv(rf'{data_path}/{organ}/no_filtered/max_min_index_{threshold}/cytosig_activity.txt',sep='\t',index_col=0)
-sasp_activate = sasp_activate.T
-for cell_type in cell_types:
-    cell_type = cell_type.replace('/','-')
-    cell_exp = pandas.read_csv(fr"{data_path}/{organ}/T_cell_counts.txt",
-                               sep="\t")
-    expression = _norm(cell_exp, filter=False, centralize=True)
-    expression = expression.T
-    activate = pandas.DataFrame(index=expression.index)
-    activate.loc[:, f'activate'] = cell_activate['Proliferation']
-    pre = []
-    cell_type_A = 'Mono' if cell_type.lower().startswith('mono') or cell_type.lower().startswith('macro') else cell_type
-    interaction = pd.read_csv(os.path.join(fr"{data_path}/shap",f'att_map_{cell_type_A}-Cell_Top20InMap.csv'))
-    cylist = list(set(interaction['cy']))
-    if not os.path.exists(os.path.join(fr"{data_path}/shap", 'input',cell_type_A)):
-        os.makedirs(os.path.join(fr"{data_path}/shap", 'input',cell_type_A))
-    for pivot in cylist:
-        activate_C = activate.copy()
-        activate_C.loc[:, f'cytosig_{pivot}'] = sasp_activate[pivot]
-        Gene_index = list(interaction[interaction['cy'] == pivot]['gene'])
-        activate_concat = []
-        activate_concat.append(activate_C)
-        for gid in Gene_index:
-            df = pd.DataFrame({f'gene_{gid}':expression[gid]})
-            activate_concat.append(df)
-        activate_concat = pd.concat(activate_concat,axis=1)
-        activate_concat.to_csv(os.path.join(fr"{data_path}/{organ}/shap", 'input',cell_type_A, f'{pivot}_input.csv'))
+
+def normalize_expression(expression):
+    size_factor = 1e5 / expression.sum()
+    normalized = expression.mul(size_factor, axis=1)
+    normalized = np.log2(normalized + 1)
+    return normalized.subtract(normalized.mean(axis=1), axis=0)
+
+
+repo_root = Path(__file__).resolve().parents[2]
+organ = os.environ.get("RESTAGE_ORGAN", "")
+if not organ:
+    raise SystemExit("Set RESTAGE_ORGAN to the input organ/cohort name before running this script.")
+
+data_root_value = os.environ.get("RESTAGE_DATA_ROOT")
+data_root = Path(data_root_value).expanduser() if data_root_value else repo_root / "data_demo"
+if not data_root.is_absolute():
+    data_root = repo_root / data_root
+data_root = data_root.resolve()
+output_root_value = os.environ.get("RESTAGE_OUTPUT_ROOT")
+output_root = Path(output_root_value).expanduser() if output_root_value else data_root
+if not output_root.is_absolute():
+    output_root = repo_root / output_root
+output_root = output_root.resolve()
+
+senescence_dir = data_root / "senescence" / organ
+threshold = "15"
+activity_dir = senescence_dir / "no_filtered" / f"max_min_index_{threshold}"
+expression_path = senescence_dir / "T_cell_counts.txt"
+edge_path = output_root / "senescence" / organ / "shap" / "by_map" / "att_map_T-Cell_Top20InMap.csv"
+input_dir = output_root / "senescence" / organ / "shap" / "input" / "T"
+input_dir.mkdir(parents=True, exist_ok=True)
+
+expression = pd.read_csv(expression_path, sep="\t", index_col=0)
+expression = normalize_expression(expression).T
+cell_activation = pd.read_csv(activity_dir / "geneset_signature.txt", sep="\t", index_col=0)
+cytokine_activity = pd.read_csv(activity_dir / "cytosig_activity.txt", sep="\t", index_col=0).T
+top_edges = pd.read_csv(edge_path)
+
+if "Proliferation" not in cell_activation.columns:
+    raise ValueError(f"Expected a 'Proliferation' column in {activity_dir / 'geneset_signature.txt'}")
+if not {"cy", "gene"}.issubset(top_edges.columns):
+    raise ValueError(f"Expected 'cy' and 'gene' columns in the interaction table: {edge_path}")
+
+sample_ids = expression.index.intersection(cell_activation.index).intersection(cytokine_activity.index)
+if sample_ids.empty:
+    raise ValueError("No matching sample IDs were found in expression, activation, and cytokine activity inputs.")
+
+for cytokine in top_edges["cy"].dropna().astype(str).unique():
+    selected_edges = top_edges.loc[top_edges["cy"].astype(str) == cytokine, "gene"].astype(str)
+    missing_genes = selected_edges.loc[~selected_edges.isin(expression.columns)].unique()
+    if len(missing_genes):
+        raise ValueError(
+            f"Genes selected from the attention map are missing from T-cell expression: "
+            f"{', '.join(missing_genes[:10])}"
+        )
+    if cytokine not in cytokine_activity.columns:
+        raise ValueError(f"Cytokine {cytokine!r} is missing from {activity_dir / 'cytosig_activity.txt'}")
+
+    design = pd.DataFrame(index=sample_ids)
+    design["activate"] = cell_activation.loc[sample_ids, "Proliferation"]
+    design[f"cytosig_{cytokine}"] = cytokine_activity.loc[sample_ids, cytokine]
+    for gene in selected_edges:
+        design[f"gene_{gene}"] = expression.loc[sample_ids, gene]
+
+    design.to_csv(input_dir / f"{cytokine}_input.csv")

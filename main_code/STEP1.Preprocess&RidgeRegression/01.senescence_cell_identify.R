@@ -13,9 +13,30 @@ library(openxlsx)
 library(reshape2)
 library(ggpubr)
 
-# Set working directory and read Seurat object
-setwd("data_demo/data_impute/")
-seu_obj <- readRDS("data_demo/data_impute/seurat.impute.rds")
+# Resolve paths from this script so execution does not depend on the caller's
+# current working directory.
+script_arg <- grep("^--file=", commandArgs(), value = TRUE)
+if (!length(script_arg)) {
+  stop("Run this script with Rscript so its repository-relative paths can be resolved.")
+}
+script_dir <- dirname(normalizePath(sub("^--file=", "", script_arg[[1]])))
+repo_root <- normalizePath(file.path(script_dir, "../.."))
+data_root <- Sys.getenv("RESTAGE_DATA_ROOT", unset = file.path(repo_root, "data_demo"))
+if (!nzchar(data_root)) {
+  data_root <- file.path(repo_root, "data_demo")
+}
+if (!grepl("^(/|[A-Za-z]:)", data_root)) {
+  data_root <- file.path(repo_root, data_root)
+}
+data_root <- normalizePath(path.expand(data_root), mustWork = FALSE)
+organ <- Sys.getenv("RESTAGE_ORGAN", unset = "")
+if (!nzchar(organ)) {
+  stop("Set RESTAGE_ORGAN to the input organ/cohort name before running this script.")
+}
+impute_dir <- file.path(data_root, "data_impute")
+dir.create(impute_dir, recursive = TRUE, showWarnings = FALSE)
+setwd(impute_dir)
+seu_obj <- readRDS("seurat.impute.rds")
 seu_obj@meta.data$seurat_clusters <- as.factor(seu_obj@meta.data$seurat_clusters)
 
 # Create age group metadata: <= 60 -> "mid", > 60 -> "old"
@@ -71,9 +92,26 @@ pdf("celltype_umap.pdf", width = 7, height = 6)
 DimPlot(object = seu_obj, reduction = "umap", group.by = "ident")
 dev.off()
 
+# Violin plot helper for one or more signature genes. It saves a combined
+# figure with significance labels.
+vp_case1 <- function(gene_signature, file_name, test_sign, y_max) {
+  plot_case1 <- function(signature) {
+    VlnPlot(seu_obj,
+            features = signature,
+            pt.size = 0.1,
+            group.by = "cluster_id_2",
+            y.max = y_max) +
+      stat_compare_means(comparisons = test_sign, label = "p.signif")
+  }
+  purrr::map(gene_signature, plot_case1) %>% cowplot::plot_grid(plotlist = .)
+  file_name <- paste0(file_name, "_r.png")
+  ggsave(file_name, width = 14, height = 8)
+}
+
 # Violin plot example for CDKN1A
 gene_sig <- c("CDKN1A")
 comparisons <- list(c("SASP cells", "Other"))
+dir.create("CDKN_", showWarnings = FALSE)
 vp_case1(gene_signature = gene_sig, file_name = "CDKN_/CDKN1A", test_sign = comparisons, y_max = 7)
 
 VlnPlot(seu_obj, features = "CDKN1A", pt.size = 0, group.by = "cluster_id_2") +
@@ -358,11 +396,14 @@ for (i in seq_along(cellage_gene)) {
   ggsave(paste0("cellage_geneset/", cellage_gene[i], ".pdf"), width = 7, height = 6)
 }
 
-# Export counts for SASP subset and for T cells (adjust paths as needed)
-seu_obj <- readRDS("data_demo/data_impute/seurat.rds")
-dir.create("skin", showWarnings = FALSE)
+# Export counts for the SASP subset and for T cells.
+seu_obj <- readRDS("seurat.rds")
+senescence_dir <- file.path(data_root, "senescence", organ)
+dir.create(senescence_dir, recursive = TRUE, showWarnings = FALSE)
 aaa <- subset(seu_obj, cluster_id_2 == "SASP cells")
-write.table(as.matrix(aaa@assays$RNA@counts), "data_demo/senescence/skin/SASP_counts.txt", sep = "\t", quote = FALSE)
+write.table(as.matrix(aaa@assays$RNA@counts),
+            file.path(senescence_dir, "SASP_counts.txt"), sep = "\t", quote = FALSE)
 table(seu_obj@meta.data$ident)
 bbb <- subset(seu_obj, cell_type == "T")
-write.table(as.matrix(bbb@assays$RNA@counts), "data_demo/senescence/skin/T_cell_counts.txt", sep = "\t", quote = FALSE)
+write.table(as.matrix(bbb@assays$RNA@counts),
+            file.path(senescence_dir, "T_cell_counts.txt"), sep = "\t", quote = FALSE)

@@ -3,10 +3,9 @@ import ridge_significance
 
 from glob import glob
 from scipy import io
-fpath = "/data03/ZLX/senescence_test/liver/"
 import time
 import resource
-import os, sys, pandas, numpy, pathlib, getopt
+import pathlib, getopt
 import CytoSig
 
 
@@ -52,7 +51,7 @@ def ridge_significance_test(X, Y, alpha, alternative="two-sided", nrand=1000, cn
         # normalize to zero mean and unit variation
         X = (X - X.mean()) / X.std()
         X = X.fillna(0) ##################
-        X = X.loc[:, ~(X == 0).all()] ##############除去全为0的列
+        X = X.loc[:, ~(X == 0).all()]  # drop all-zero columns
         Y = (Y - Y.mean()) / Y.std()
 
     if flag_const: X['const'] = 1
@@ -191,8 +190,7 @@ def interaction_test(expression, X, y, show_all_parameter=False):
 
 def change_index(df):
     """
-    #######
-    :param df: 输入为gene*cell，在函数中转置,不需要提前转置
+    :param df: gene x cell input; the function transposes it, so no manual transpose is needed
     :return: df
     """
     df = df.T

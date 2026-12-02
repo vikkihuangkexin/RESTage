@@ -1,0 +1,229 @@
+# STEP 3 - Attention filtering and SHAP validation
+
+**RESTage pipeline - Step 3 of 4**
+
+[STEP 1](../STEP1.Preprocess&RidgeRegression/README.md) - [STEP 2](../STEP2.Training/README.md) - [STEP 3](./README.md)
+
+See the [compact workflow example and data-shape map](../../docs/workflow_examples.md#step-3-attention-filtering-and-interaction-validation).
+
+The STEP 2 attention map contains one value per cell, cytokine, and gene.
+STEP 3 compresses lineage-specific attention into interpretable edges, keeps
+the highest 20% cytokine-gene edges, and fits regression-backed SHAP
+attributions for explicit cytokine-by-gene product features. The checked-in
+scripts currently process T only; prior artifacts include other lineages.
+
+| Item | Description |
+|---|---|
+| Upstream input | STEP 2 `att_map/cytokine_fullmap.csv` plus STEP 1 activity/expression tables |
+| Downstream use | Candidate SASP-target edges, gene-importance ranking, and resilience-marker selection |
+| Entry scripts | `01` -> `02` -> `03` |
+| Main outputs | `att_map_T-Cell_Top20InMap.csv`, `shap_interaction_FULL.csv`, `explainer.pkl` |
+
+---
+
+## Contents
+
+- [Configuration](#configuration)
+- [Workflow overview](#workflow-overview)
+- [Directory contents](#directory-contents)
+- [Dependencies](#dependencies)
+- [Quick start](#quick-start)
+- [Script details](#script-details)
+- [Input/output contract](#inputoutput-contract)
+- [Known constraints](#known-constraints)
+
+## Configuration
+
+All scripts resolve paths from their own location and are configured with
+environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RESTAGE_ORGAN` | none (required) | Organ/cohort name used in input and output paths |
+| `RESTAGE_DATA_ROOT` | `<repository-root>/data_demo` | Root for STEP 1 inputs |
+| `RESTAGE_OUTPUT_ROOT` | `RESTAGE_DATA_ROOT` | Root for STEP 3 outputs |
+| `RESTAGE_ATTENTION_ROOT` | `<repository-root>/outputs` | Root that contains `<organ>/att_map/cytokine_fullmap.csv` (the STEP 2 result root) |
+
+The checked-in scripts currently hard-code lineage `T` and threshold label `15`.
+A read-only source/artifact trace confirms that earlier attention aggregation
+and SHAP outputs included dataset-specific non-T lineages; the T-only rewrite
+is a known analysis-scope reduction. Historical `data_information.csv` stores
+candidate lineages in columns (some files have a second-row header), while
+the old `02` lookups for `cell_type` and `threshold` do not match that schema.
+The non-T STEP 1 expression/activity inputs and threshold producer are still
+being traced. Until those contracts are established, this README describes
+current T-only code behavior, not complete historical STEP 3 scope.
+
+## Workflow overview
+
+```mermaid
+flowchart TD
+    A["STEP2: <attention-root>/<organ>/att_map/cytokine_fullmap.csv"] --> B["01.Statistical Interactions.py"]
+    B --> C["shap/by_map/full_attn_T_mean_test.csv"]
+    B --> D["shap/by_map/att_map_T-Cell_Top20InMap.csv"]
+    D --> E["02.Linear SHAP Input.py"]
+    I["STEP1: cytosig_activity.txt"] --> E
+    J["STEP1: geneset_signature.txt"] --> E
+    K["STEP1: T_cell_counts.txt"] --> E
+    E --> F["shap/input/T/<cytokine>_input.csv"]
+    F --> G["03.Linear SHAP Regression.py"]
+    D --> G
+    G --> H["shap/result/<model>/T/shap_interaction_FULL.csv + explainer.pkl"]
+```
+
+## Directory contents
+
+| File | Purpose |
+|---|---|
+| [`01.Statistical Interactions.py`](./01.Statistical%20Interactions.py) | Aggregate attention, select the top 20% edges, and write summary tables/figures |
+| [`02.Linear SHAP Input.py`](./02.Linear%20SHAP%20Input.py) | Build the SHAP design matrices from STEP 1 inputs and the selected edges |
+| [`03.Linear SHAP Regression.py`](./03.Linear%20SHAP%20Regression.py) | Fit LR/RF/SVR/MLP models and write SHAP attributions |
+
+## Dependencies
+
+See the project-wide [requirements inventory](../../REQUIREMENTS.md) for Python packages and validation limits.
+
+## Quick start
+
+```bash
+RESTAGE_ORGAN="<organ>" RESTAGE_DATA_ROOT="<data-root>" \
+RESTAGE_OUTPUT_ROOT="<output-root>" RESTAGE_ATTENTION_ROOT="<attention-root>" \
+  python "<repository-root>/main_code/STEP3.FilteringAttentionMap/01.Statistical Interactions.py"
+RESTAGE_ORGAN="<organ>" RESTAGE_DATA_ROOT="<data-root>" \
+RESTAGE_OUTPUT_ROOT="<output-root>" \
+  python "<repository-root>/main_code/STEP3.FilteringAttentionMap/02.Linear SHAP Input.py"
+RESTAGE_ORGAN="<organ>" RESTAGE_DATA_ROOT="<data-root>" \
+RESTAGE_OUTPUT_ROOT="<output-root>" \
+  python "<repository-root>/main_code/STEP3.FilteringAttentionMap/03.Linear SHAP Regression.py"
+```
+
+Before running, point `RESTAGE_ATTENTION_ROOT` at the STEP 2 result root that
+contains `<organ>/att_map/cytokine_fullmap.csv`, and confirm the STEP 1
+activation/expression files exist under `<data-root>`.
+
+## Script details
+
+### `01.Statistical Interactions.py`: attention aggregation and top-20% edges
+
+**Purpose**: compress per-cell attention into a cytokine x gene mean matrix,
+select the highest-confidence edges, and write summary tables and figures.
+
+**Inputs**
+
+| File | Use |
+|---|---|
+| `<attention-root>/<organ>/att_map/cytokine_fullmap.csv` | STEP 2 output; one column per cytokine-cell attention vector, one row per gene, with a `gene_name` column |
+| `<data-root>/senescence/<organ>/no_filtered/max_min_index_15/cytosig_activity.txt` | Cytokine activity (used later by `02`) |
+| `<data-root>/senescence/<organ>/no_filtered/max_min_index_15/geneset_signature.txt` | Activation response (used later by `02`) |
+| `<data-root>/senescence/<organ>/T_cell_counts.txt` | Candidate gene expression (used later by `02`) |
+
+**Processing**
+
+1. Read the attention CSV, use `gene_name` as the index, drop the CSV index column,
+   coerce attention values to numeric, and remove all-zero genes.
+2. Keep T-cell columns only (`-T` in the column name); the expected column format is
+   `<cytokine>-<barcode>-<ID>-<group>-<cell_type>`.
+3. Average each cytokine across cells in a NaN-aware way (zeros are excluded from the mean),
+   producing a gene x cytokine matrix.
+4. Flatten the matrix, sort descending, and keep the top 20% (cytokine, gene) pairs as
+   `att_map_T-Cell_Top20InMap.csv` (columns `cy`, `gene`, `Value`).
+5. Write per-cytokine gene counts, per-gene hit counts, and summary PNGs.
+
+**Outputs** (all under `<output-root>/senescence/<organ>/shap/by_map/`)
+
+| File | Content |
+|---|---|
+| `full_attn_T_mean_test.csv` | Mean attention matrix (gene x cytokine) |
+| `att_map_T-Cell_Top20InMap.csv` | Top 20% edges |
+| `T_gene_interaction_counts_ByMap.csv` | Number of cytokines per gene |
+| `T-Cell_top20-gene-num.png`, `T-Cell_top20-geneNum.png` | Distribution figures |
+
+> `att_map_T-Cell_Top20InMap.csv` is both the `03` feature whitelist and the
+> final interaction edge table.
+
+---
+
+### `02.Linear SHAP Input.py`: SHAP design matrices
+
+**Purpose**: combine activation, cytokine activity, and selected gene expression
+into one CSV per cytokine for the regression step.
+
+**Inputs**: `shap/by_map/att_map_T-Cell_Top20InMap.csv` (from `01`),
+`T_cell_counts.txt`, `geneset_signature.txt`, and `cytosig_activity.txt` from STEP 1.
+
+**Processing**
+
+1. Normalize T-cell counts exactly as STEP 1 does (1e5 size factor, `log2(x + 1)`, per-gene centering) and transpose to cells x genes.
+2. Intersect cell barcodes across expression, activation, and cytokine activity.
+3. For each cytokine in the edge table, build `activate`, `cytosig_<cytokine>`, and one
+   `gene_<gene>` column per selected edge; fail with a clear error if a required
+   gene, cytokine, or column is missing.
+
+**Output**: `<output-root>/senescence/<organ>/shap/input/T/<cytokine>_input.csv`.
+
+---
+
+### `03.Linear SHAP Regression.py`: SHAP attributions
+
+**Purpose**: fit regression models for T-cell activation and attribute predictions to
+explicit cytokine-by-gene product features.
+
+**Inputs**: `<output-root>/senescence/<organ>/shap/input/T/*_input.csv` and
+`shap/by_map/att_map_T-Cell_Top20InMap.csv`.
+
+**Processing**
+
+1. Read every per-cytokine design matrix, keep `activate` as the response, concatenate
+   the predictors, and align the response.
+2. Add explicit interaction features: `Interaction_<cy>_<gene> = cytosig_<cy> * gene_<gene>`.
+3. `train_test_split(test_size = 0.33, random_state = 42)`.
+4. Fit `LR`, `RF`, `SVR` (linear kernel), and `MLP` (100x100, `lbfgs`).
+5. Explain the full design matrix and keep the interaction-feature columns.
+
+**Outputs** (per model under `<output-root>/senescence/<organ>/shap/result/<model>/T/`)
+
+| File | Content |
+|---|---|
+| `shap_interaction_FULL.csv` | SHAP attribution per edge-product feature, indexed by sample id |
+| `explainer.pkl` | Fitted SHAP explainer |
+
+These values are SHAP attributions for explicit product features, not a pairwise
+SHAP interaction-value matrix.
+
+## Input/output contract
+
+| File | Producer | Consumer | Description |
+|---|---|---|---|
+| `<attention-root>/<organ>/att_map/cytokine_fullmap.csv` | STEP 2 `04` | `01` | Per-cell attention matrix with a `gene_name` column |
+| `shap/by_map/full_attn_T_mean_test.csv` | `01` | downstream plotting | Mean attention matrix |
+| `shap/by_map/att_map_T-Cell_Top20InMap.csv` | `01` | `02`, `03` | Candidate edges |
+| `shap/input/T/<cytokine>_input.csv` | `02` | `03` | SHAP design matrices |
+| `shap/result/<model>/T/shap_interaction_FULL.csv` | `03` | downstream statistics | SHAP attribution per edge |
+
+Interface requirements:
+
+- **Column format**: attention columns must follow
+  `<cytokine>-<barcode>-<ID>-<group>-<cell_type>`. `01` selects T cells by the
+  `-T` token and reads the cytokine name as the text before the first `-`.
+- **Gene identity**: `gene_name` values from the STEP 2 `pos_S` order must match the
+  gene symbols in `T_cell_counts.txt`; missing genes stop `02` with an error.
+- **Barcodes**: expression, activation, and cytokine activity are joined on their cell
+  barcodes, so the same identifier convention must be used upstream.
+
+## Known constraints
+
+- The STEP 2 attention output and the STEP 1 data listed above must exist and share
+  gene and cell identifiers. These scripts are not validated end to end here because
+  the cohort data, trained model, and Python dependencies are external.
+- `01` and `03` currently hard-code T, and `02` hard-codes threshold label 15.
+  The external artifact trace confirms earlier non-T attention and SHAP outputs,
+  so these current limits change analysis scope.
+- The non-T expression/activity input schemas and their producer are not yet
+  verified. Do not substitute T tables for other lineages.
+- `03` computes SHAP values for explicit `cytosig_<cytokine> * gene_<gene>` features.
+  It is not a pairwise SHAP interaction-value estimator.
+
+---
+
+Previous step: [STEP 2 - Training and attention extraction](../STEP2.Training/README.md)
+Return to: [STEP 1 - Preprocessing and signal activity scoring](../STEP1.Preprocess&RidgeRegression/README.md)

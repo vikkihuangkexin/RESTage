@@ -1,123 +1,92 @@
-import datetime
-import cv2
-import subprocess
-import math
+import os
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.preprocessing import StandardScaler, MinMaxScaler
-import os
 
-organ = 'skin'
-output_dir = r'model path/att_map'
-full_values = pd.read_csv(os.path.join(output_dir,'cytokine_fullmap.txt'))
-full_values.index = full_values['gene_name']
-full_values = full_values.iloc[:,2:]
-full_values = full_values.loc[(full_values != 0).any(axis=1)]
-TCell = full_values.loc[:, [col for col in full_values.columns.to_list() if '-T' in col]]
 
-count_data = map_datas = {'T': TCell}
-cy_result = {}
-output_dir = os.path.join(output_dir, 'by_map')
-if not os.path.exists(output_dir):
-    os.makedirs(output_dir)
-for key in list(count_data.keys()):
-    counts = count_data[key]
-    counts = counts.loc[(counts != 0).any(axis=1)]
-    genelist = counts.index
-    col = counts.columns.to_list()
-    cylist = list(set([bar.split('-')[0] for bar in col]))
-    final_mtx = pd.DataFrame(columns=cylist,index=genelist)
-    for cy in cylist:
-        cy_map = counts.loc[:, [col for col in counts.columns.to_list() if f'{cy}-' in col]]
-        cy_map = cy_map.replace(0, float('nan'))
-        cy_map = cy_map.applymap(lambda x: np.nan if isinstance(x, str) else x)
-        final_mtx[cy] = cy_map.sum(axis=1) / cy_map.count(axis=1)
-        final_mtx= final_mtx.replace(float('nan'),0)
-    final_mtx.to_csv(os.path.join(output_dir, f'full_attn_{key.replace(r"/", "-")}_mean_test.csv'))
-    maps_c = final_mtx
+repo_root = Path(__file__).resolve().parents[2]
+organ = os.environ.get("RESTAGE_ORGAN", "")
+if not organ:
+    raise SystemExit("Set RESTAGE_ORGAN to the input organ/cohort name before running this script.")
 
-    flat_data = maps_c.unstack()
-    sorted_data = flat_data.sort_values(ascending=False)
-    # Calculate the top 20% of data
-    top_20_percent = int(len(sorted_data) * 0.2)
-    top_data = sorted_data[:top_20_percent]
-    df_D = pd.DataFrame(top_data)
-    df_D.reset_index(inplace=True)
-    df_D.columns = ['cy', 'gene', 'Value']
-    df_D.to_csv(os.path.join(output_dir, f'att_map_{key}-Cell_Top20InMap.csv'), index=False)
-    interaction = df_D.groupby('cy')['gene'].agg(list).to_dict()
-    lengths = [len(v) for v in interaction.values()]
-    plt.bar(interaction.keys(), lengths)
-    plt.title(f'{key}')
-    plt.xlabel('cytokine')
-    plt.ylabel('gene num')
-    plt.xticks([])
-    plt.savefig(os.path.join(output_dir, f'{key}-Cell_top20-gene-num.png'))
-    plt.close()
-    interaction = df_D['gene'].value_counts().sort_values(ascending=False)
-    record = {'gene': interaction.index, 'interaction_counts': interaction.values}
-    record = pd.DataFrame(record)
-    record.to_csv(os.path.join(output_dir, f'{key}_gene_interaction_counts_ByMap.csv'))
+data_root_value = os.environ.get("RESTAGE_DATA_ROOT")
+data_root = Path(data_root_value).expanduser() if data_root_value else repo_root / "data_demo"
+if not data_root.is_absolute():
+    data_root = repo_root / data_root
+data_root = data_root.resolve()
+output_root_value = os.environ.get("RESTAGE_OUTPUT_ROOT")
+output_root = Path(output_root_value).expanduser() if output_root_value else data_root
+if not output_root.is_absolute():
+    output_root = repo_root / output_root
+output_root = output_root.resolve()
+attention_root_value = os.environ.get("RESTAGE_ATTENTION_ROOT")
+attention_root = (
+    Path(attention_root_value).expanduser()
+    if attention_root_value
+    else repo_root / "outputs"
+)
+if not attention_root.is_absolute():
+    attention_root = repo_root / attention_root
+attention_root = attention_root.resolve()
 
-    top_20 = interaction[:20]
+attention_path = attention_root / organ / "att_map" / "cytokine_fullmap.csv"
+output_dir = output_root / "senescence" / organ / "shap" / "by_map"
+output_dir.mkdir(parents=True, exist_ok=True)
 
-    plt.figure(figsize=(20, 6))
-    plt.bar(top_20.index, top_20.values)
-    plt.title(f'{key}')
-    plt.xlabel('Gene')
-    plt.ylabel('gene num')
-    for i in range(min(15, top_20.shape[0])):
-        plt.text(i, top_20.values[i], top_20.index[i], ha='center', va='bottom', rotation=45,
-                 fontsize=15)
-    plt.xticks([])
-    plt.savefig(os.path.join(output_dir, f'{key}-Cell_top20-geneNum.png'))
-    plt.close()
-def _norm(y, filter = False, centralize = False):
-    zero_ratio = 0.95
-    min_count = 1000
-    if filter:
-        # filter bad genes
-        y = y.loc[(y == 0).mean(axis=1) < zero_ratio]
-        # filter bad cell barcodes
-        y = y.loc[:, y.sum() >= min_count]
-    size_factor = 1E5 / y.sum()
-    y *= size_factor
-    y = numpy.log2(y + 1)
-    if centralize:
-        background = y.mean(axis=1)
-        y = y.subtract(background, axis=0)
-    return y
-data_path = r'data_demo/senescence'
-organ = 'skin'
-data_info = pd.read_csv(f'data_demo/senescence/{organ}/data_information.csv')
-cell_types = data_info['cell_type'].dropna().tolist()
-threshold = int(data_info['threshold'].tolist()[0])
-cell_activate = pd.read_csv(rf'{data_path}/{organ}/no_filtered/max_min_index_{threshold}/geneset_signature.txt',sep='\t',index_col=0)
-sasp_activate = pd.read_csv(rf'{data_path}/{organ}/no_filtered/max_min_index_{threshold}/cytosig_activity.txt',sep='\t',index_col=0)
-sasp_activate = sasp_activate.T
-for cell_type in cell_types:
-    cell_type = cell_type.replace('/','-')
-    cell_exp = pandas.read_csv(fr"{data_path}/{organ}/T_cell_counts.txt",
-                               sep="\t")
-    expression = _norm(cell_exp, filter=False, centralize=True)
-    expression = expression.T
-    activate = pandas.DataFrame(index=expression.index)
-    activate.loc[:, f'activate'] = cell_activate['Proliferation']
-    pre = []
-    cell_type_A = 'Mono' if cell_type.lower().startswith('mono') or cell_type.lower().startswith('macro') else cell_type
-    interaction = pd.read_csv(os.path.join(fr"{data_path}/shap",f'att_map_{cell_type_A}-Cell_Top20InMap.csv'))
-    cylist = list(set(interaction['cy']))
-    if not os.path.exists(os.path.join(fr"{data_path}/shap", 'input',cell_type_A)):
-        os.makedirs(os.path.join(fr"{data_path}/shap", 'input',cell_type_A))
-    for pivot in cylist:
-        activate_C = activate.copy()
-        activate_C.loc[:, f'cytosig_{pivot}'] = sasp_activate[pivot]
-        Gene_index = list(interaction[interaction['cy'] == pivot]['gene'])
-        activate_concat = []
-        activate_concat.append(activate_C)
-        for gid in Gene_index:
-            df = pd.DataFrame({f'gene_{gid}':expression[gid]})
-            activate_concat.append(df)
-        activate_concat = pd.concat(activate_concat,axis=1)
-        activate_concat.to_csv(os.path.join(fr"{data_path}/shap", 'input',cell_type_A, f'{pivot}_input.csv'))
+full_values = pd.read_csv(attention_path)
+if "gene_name" not in full_values.columns:
+    raise ValueError(f"Expected a 'gene_name' column in the STEP 2 attention map: {attention_path}")
+
+full_values.index = full_values["gene_name"].astype(str)
+attention_values = full_values.drop(columns=["gene_name"])
+if "Unnamed: 0" in attention_values.columns:
+    attention_values = attention_values.drop(columns=["Unnamed: 0"])
+attention_values = attention_values.apply(pd.to_numeric, errors="coerce")
+attention_values = attention_values.loc[(attention_values.fillna(0) != 0).any(axis=1)]
+t_cell_attention = attention_values.loc[
+    :, [column for column in attention_values.columns if "-T" in column]
+]
+if t_cell_attention.empty:
+    raise ValueError(f"No T-cell attention columns were found in: {attention_path}")
+cytokines = sorted({column.split("-", 1)[0] for column in t_cell_attention.columns})
+mean_attention = pd.DataFrame(index=t_cell_attention.index, columns=cytokines, dtype=float)
+for cytokine in cytokines:
+    cytokine_map = t_cell_attention.loc[
+        :, [column for column in t_cell_attention.columns if column.startswith(f"{cytokine}-")]
+    ].replace(0, np.nan)
+    mean_attention[cytokine] = cytokine_map.mean(axis=1).fillna(0)
+
+mean_attention.to_csv(output_dir / "full_attn_T_mean_test.csv")
+flat_attention = mean_attention.unstack().sort_values(ascending=False)
+top_count = int(len(flat_attention) * 0.2)
+top_edges = flat_attention.iloc[:top_count].rename("Value").reset_index()
+top_edges.columns = ["cy", "gene", "Value"]
+top_edges.to_csv(output_dir / "att_map_T-Cell_Top20InMap.csv", index=False)
+
+selected_per_cytokine = top_edges.groupby("cy")["gene"].agg(list)
+plt.bar(selected_per_cytokine.index, selected_per_cytokine.map(len))
+plt.title("T")
+plt.xlabel("cytokine")
+plt.ylabel("gene num")
+plt.xticks([])
+plt.savefig(output_dir / "T-Cell_top20-gene-num.png")
+plt.close()
+
+gene_counts = top_edges["gene"].value_counts().sort_values(ascending=False)
+gene_counts.rename_axis("gene").rename("interaction_counts").to_csv(
+    output_dir / "T_gene_interaction_counts_ByMap.csv"
+)
+
+top_genes = gene_counts.head(20)
+plt.figure(figsize=(20, 6))
+plt.bar(top_genes.index, top_genes.values)
+plt.title("T")
+plt.xlabel("Gene")
+plt.ylabel("gene num")
+for index, (gene, count) in enumerate(top_genes.head(15).items()):
+    plt.text(index, count, gene, ha="center", va="bottom", rotation=45, fontsize=15)
+plt.xticks([])
+plt.savefig(output_dir / "T-Cell_top20-geneNum.png")
+plt.close()
