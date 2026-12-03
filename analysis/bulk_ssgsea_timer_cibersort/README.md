@@ -1,45 +1,18 @@
-# Bulk immune profiling
+# Bulk ssGSEA and immune deconvolution
 
-R entry points for ssGSEA scoring, TIMER/CIBERSORT result import or execution,
-sample-level correlation, and plotting.
-
-| File | Input → output |
-|---|---|
-| `01_build_compliance_resilience_gene_sets.R` | Interaction tables → `set_id, gene` |
-| `02_calculate_ssgsea_scores.R` | Genes × samples + gene sets → sample-level ssGSEA scores |
-| `03_import_timer_cibersort_results.R` | Existing deconvolution table → `sample_id, method, cell_type, fraction` |
-| `03b_run_timer_or_cibersort.R` | Expression + `--tool timer` or `--tool cibersort` → long fraction table |
-| `04_correlate_scores_with_fractions.R` | Scores + fractions → Spearman rho, p, BH-adjusted p |
-| `05_plot_fraction_correlations.R` | Correlations → PDF and PNG plots |
-
-Expression matrices use genes as rows and samples as columns; delimited files
-have gene identifiers in the first column. TIMER needs log2-scale expression
-and an indication for each sample. CIBERSORT needs linear expression and a
-user-provided licensed source/signature. Imported and computed fractions use
-the same long schema shown above.
-
-Run the synthetic workflow:
+Standalone bulk-analysis workflow. Supply high- and low-response interaction tables, bulk expression, and either existing TIMER/CIBERSORT fractions or options to run a deconvolution tool. The input tables may come from upstream analyses; this module runs independently and does not call or modify them.
 
 ```bash
-bash examples/run_bulk_demo.sh
+bash run_bulk_analysis.sh \
+  --high high_set.csv --low low_set.csv --expr expression.rds \
+  --fractions cibersort_results.txt --fraction-format cibersort-results \
+  --fraction-method CIBERSORT --out results
 ```
 
-For existing or computed deconvolution results:
+To calculate fractions instead, replace `--fractions` options with `--run-tool timer --indication <label>` or `--run-tool cibersort --cibersort-source <licensed-source> --signature <matrix>`. Use `--absolute` for absolute CIBERSORT. TIMER expects log2 expression; CIBERSORT expects linear expression unless `--linearize` is explicitly used.
 
-```bash
-Rscript 03_import_timer_cibersort_results.R --in timer.csv --format wide --method TIMER --out fractions.csv
-Rscript 03b_run_timer_or_cibersort.R --tool timer --expr expression.tsv --indication <label> --out timer.csv
-Rscript 03b_run_timer_or_cibersort.R --tool cibersort --expr expression.tsv --cibersort-source <licensed-source> --signature <signature-matrix> --out cibersort.csv
-```
+The high/low tables need `gene` and `corr` columns. The workflow builds Compliance from high-set genes with negative `corr` and Resilience from low-set genes with positive `corr`, each using `|corr| >= 0.3` by default. Delimited expression matrices have genes in rows, samples in columns, and gene IDs in the first column. Fraction inputs support `wide`, `long`, and official `cibersort-results` formats. The shared fraction output is `sample_id,method,cell_type,fraction`.
 
-The import formats are `wide`, `long`, and `cibersort-results`. The synthetic
-demo tests import and plotting; it does not execute TIMER or CIBERSORT.
+Run the synthetic example with `bash examples/run_bulk_demo.sh`. It tests import and plotting without running TIMER/CIBERSORT. Original result examples are in `examples/`.
 
-ssGSEA uses [GSVA](https://github.com/rcastelo/GSVA). TIMER and CIBERSORT
-wrappers use [immunedeconv](https://github.com/omnideconv/immunedeconv); the
-CIBERSORT source and signature are licensed separately and are not included.
-See the project-wide [REQUIREMENTS.md](../../REQUIREMENTS.md) for dependencies.
-
-The figure is illustrative and uses synthetic correlation values.
-
-![Synthetic ssGSEA and deconvolution correlation plot](examples/example_ssgsea_deconvolution_correlation.png)
+Dependencies: R, GSVA, and ggplot2. Running TIMER or CIBERSORT additionally requires [immunedeconv](https://github.com/omnideconv/immunedeconv); CIBERSORT source/signature files are licensed separately. ssGSEA is provided by [GSVA](https://github.com/rcastelo/GSVA). See the project-wide [REQUIREMENTS.md](../../REQUIREMENTS.md).

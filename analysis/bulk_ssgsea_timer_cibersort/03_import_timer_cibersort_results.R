@@ -44,7 +44,9 @@ if (fmt == "wide") {
   long <- to_long(mat, method)
 } else if (fmt == "long") {
   df <- read_table(in_f)
-  sample_col <- if (is.null(opt[["sample-col"]])) "sample_id" else opt[["sample-col"]]
+  sample_col <- if (is.null(opt[["sample-col"]])) {
+    pick_col(df, c("sample_id", "sampleID", "sample"))
+  } else opt[["sample-col"]]
   cell_col <- if (is.null(opt[["cell-col"]])) "cell_type" else opt[["cell-col"]]
   value_col <- if (is.null(opt[["value-col"]])) "fraction" else opt[["value-col"]]
   missing <- setdiff(c(sample_col, cell_col, value_col), colnames(df))
@@ -58,7 +60,8 @@ if (fmt == "wide") {
   )
 } else if (fmt == "cibersort-results") {
   df <- read_table(in_f)
-  drop <- c("P-value", "Correlation", "RMSE")
+  # Relative output uses P.value; absolute output uses P-value.
+  drop <- c("P-value", "P.value", "Correlation", "RMSE")
   drop <- c(drop, grep("^Absolute score", colnames(df), value = TRUE))
   cells <- setdiff(colnames(df)[-1], drop)
   mat <- t(as.matrix(df[, cells, drop = FALSE]))

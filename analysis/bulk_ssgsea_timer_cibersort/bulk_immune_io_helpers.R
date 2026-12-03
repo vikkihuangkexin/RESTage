@@ -38,6 +38,14 @@ num_opt <- function(opt, name, default) {
   as.numeric(opt[[name]])
 }
 
+pick_col <- function(df, candidates) {
+  hit <- intersect(candidates, colnames(df))
+  if (!length(hit)) {
+    stop("Missing one of: ", paste(candidates, collapse = ", "), call. = FALSE)
+  }
+  hit[[1]]
+}
+
 split_opt <- function(opt, name, default = character()) {
   if (is.null(opt[[name]]) || !nzchar(opt[[name]])) return(default)
   trimws(strsplit(opt[[name]], ",", fixed = TRUE)[[1]])

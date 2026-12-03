@@ -25,7 +25,12 @@ opt <- parse_args()
 expr_f <- need(opt, "expr")
 out_f <- need(opt, "out")
 tool <- tolower(need(opt, "tool"))
-method <- if (is.null(opt[["method"]])) toupper(tool) else opt[["method"]]
+default_method <- if (tool == "cibersort" && flag(opt, "absolute", FALSE)) {
+  "CIBERSORT_ABS"
+} else {
+  toupper(tool)
+}
+method <- if (is.null(opt[["method"]])) default_method else opt[["method"]]
 
 expr <- read_expr(expr_f)
 if (any(!is.finite(expr))) stop("Expression contains non-finite values")

@@ -21,7 +21,10 @@ min_n <- as.integer(num_opt(opt, "min-n", 5))
 
 scores <- read_table(scores_f)
 frac <- read_table(frac_f)
-if (!"sample_id" %in% colnames(scores)) stop("Score table needs sample_id")
+if (!"sample_id" %in% colnames(scores)) {
+  id_col <- pick_col(scores, c("sampleID", "sample"))
+  names(scores)[names(scores) == id_col] <- "sample_id"
+}
 need_frac <- c("sample_id", "method", "cell_type", "fraction")
 if (!all(need_frac %in% colnames(frac))) {
   stop("Fraction table needs: ", paste(need_frac, collapse = ", "))
