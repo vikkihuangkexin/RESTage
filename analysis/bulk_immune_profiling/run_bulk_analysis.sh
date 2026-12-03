@@ -63,13 +63,13 @@ if [[ "$ABSOLUTE" == 1 && "$RUN_TOOL" != "cibersort" ]]; then
 fi
 
 mkdir -p "$OUT"
-"$RSCRIPT" "$ROOT/01_build_compliance_resilience_gene_sets.R" \
+"$RSCRIPT" "$ROOT/01_build_gene_sets.R" \
   --high "$HIGH" --low "$LOW" --out "$OUT/genesets.csv"
-"$RSCRIPT" "$ROOT/02_calculate_ssgsea_scores.R" \
+"$RSCRIPT" "$ROOT/02_run_ssgsea.R" \
   --expr "$EXPR" --genesets "$OUT/genesets.csv" --out "$OUT/ssgsea_scores.csv"
 
 if [[ -n "$FRACTIONS" ]]; then
-  "$RSCRIPT" "$ROOT/03_import_timer_cibersort_results.R" \
+  "$RSCRIPT" "$ROOT/04_import_deconvolution.R" \
     --in "$FRACTIONS" --format "$FRACTION_FORMAT" --method "$FRACTION_METHOD" \
     --out "$OUT/fractions.csv"
 else
@@ -80,12 +80,12 @@ else
   [[ -n "$SIGNATURE" ]] && run+=(--signature "$SIGNATURE")
   [[ "$LINEARIZE" == 1 ]] && run+=(--linearize)
   [[ "$ABSOLUTE" == 1 ]] && run+=(--absolute)
-  "$RSCRIPT" "$ROOT/03b_run_timer_or_cibersort.R" "${run[@]}"
+  "$RSCRIPT" "$ROOT/03_run_deconvolution.R" "${run[@]}"
 fi
 
-"$RSCRIPT" "$ROOT/04_correlate_scores_with_fractions.R" \
+"$RSCRIPT" "$ROOT/05_correlate_scores_with_fractions.R" \
   --scores "$OUT/ssgsea_scores.csv" --fractions "$OUT/fractions.csv" \
   --out "$OUT/spearman.csv"
-"$RSCRIPT" "$ROOT/05_plot_fraction_correlations.R" \
+"$RSCRIPT" "$ROOT/06_plot_fraction_correlations.R" \
   --in "$OUT/spearman.csv" --out-dir "$OUT/figures" --score "$PLOT_SCORE"
 echo "Bulk analysis complete: $OUT"

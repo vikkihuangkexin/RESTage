@@ -13,6 +13,6 @@ To calculate fractions instead, replace `--fractions` options with `--run-tool t
 
 The high/low tables need `gene` and `corr` columns. The workflow builds Compliance from high-set genes with negative `corr` and Resilience from low-set genes with positive `corr`, each using `|corr| >= 0.3` by default. Delimited expression matrices have genes in rows, samples in columns, and gene IDs in the first column. Fraction inputs support `wide`, `long`, and official `cibersort-results` formats. The shared fraction output is `sample_id,method,cell_type,fraction`.
 
-Run the synthetic example with `bash examples/run_bulk_demo.sh`. It tests import and plotting without running TIMER/CIBERSORT. Original result examples are in `examples/`.
+Run the bundled example with `bash examples/run_bulk_demo.sh`. It exercises the import and plotting path with the example tables in `examples/`.
 
-Dependencies: R, GSVA, and ggplot2. Running TIMER or CIBERSORT additionally requires [immunedeconv](https://github.com/omnideconv/immunedeconv); CIBERSORT source/signature files are licensed separately. ssGSEA is provided by [GSVA](https://github.com/rcastelo/GSVA). See the project-wide [REQUIREMENTS.md](../../REQUIREMENTS.md).
+Dependencies: R, GSVA, and ggplot2. Running TIMER or CIBERSORT additionally uses [immunedeconv](https://github.com/omnideconv/immunedeconv); CIBERSORT runs use the licensed CIBERSORT source and signature matrix obtained from the CIBERSORT authors. ssGSEA is provided by [GSVA](https://github.com/rcastelo/GSVA). See the project-wide [REQUIREMENTS.md](../../REQUIREMENTS.md).

@@ -63,17 +63,17 @@ else
   }
   prep+=(--shap "$SHAP" --input-dir "$INPUT_DIR")
 fi
-"$PYTHON" "$ROOT/00_prepare_sets_from_step3.py" "${prep[@]}"
+"$PYTHON" "$ROOT/00_prepare_gene_sets.py" "${prep[@]}"
 
-"$RSCRIPT" "$ROOT/01_build_compliance_resilience_gene_sets.R" \
+"$RSCRIPT" "$ROOT/01_build_gene_sets.R" \
   --high "$OUT/high_set.csv" --low "$OUT/low_set.csv" --out "$OUT/genesets.csv"
-"$RSCRIPT" "$ROOT/02_calculate_ssgsea_scores.R" \
+"$RSCRIPT" "$ROOT/02_run_ssgsea.R" \
   --expr "$EXPR" --genesets "$OUT/genesets.csv" --out "$OUT/ssgsea_scores.csv"
 
 if [[ -n "$FRACTIONS" ]]; then
   fmt="wide"
   [[ "$FRACTIONS" == *.txt ]] && fmt="cibersort-results"
-  "$RSCRIPT" "$ROOT/03_import_timer_cibersort_results.R" \
+  "$RSCRIPT" "$ROOT/04_import_deconvolution.R" \
     --in "$FRACTIONS" --format "$fmt" --method IMPORTED --out "$OUT/fractions.csv"
 elif [[ -n "$RUN_TOOL" ]]; then
   run=(--tool "$RUN_TOOL" --expr "$EXPR" --out "$OUT/fractions.csv")
@@ -81,15 +81,15 @@ elif [[ -n "$RUN_TOOL" ]]; then
   [[ -n "$CIBERSORT_SOURCE" ]] && run+=(--cibersort-source "$CIBERSORT_SOURCE")
   [[ -n "$SIGNATURE" ]] && run+=(--signature "$SIGNATURE")
   [[ "$LINEARIZE" == 1 ]] && run+=(--linearize)
-  "$RSCRIPT" "$ROOT/03b_run_timer_or_cibersort.R" "${run[@]}"
+  "$RSCRIPT" "$ROOT/03_run_deconvolution.R" "${run[@]}"
 else
   echo "Provide --fractions or --run-tool" >&2
   exit 2
 fi
 
-"$RSCRIPT" "$ROOT/04_correlate_scores_with_fractions.R" \
+"$RSCRIPT" "$ROOT/05_correlate_scores_with_fractions.R" \
   --scores "$OUT/ssgsea_scores.csv" --fractions "$OUT/fractions.csv" \
   --out "$OUT/spearman.csv" --score-cols Compliance
-"$RSCRIPT" "$ROOT/05_plot_fraction_correlations.R" \
+"$RSCRIPT" "$ROOT/06_plot_fraction_correlations.R" \
   --in "$OUT/spearman.csv" --out-dir "$OUT/figures" --score Compliance
 echo "Bulk run complete: $OUT"
