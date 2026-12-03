@@ -1,4 +1,35 @@
 
+# 01_identify_sasp_cells.R - SASP-cell identification and counts export
+#
+# Input
+#   <data-root>/data_impute/seurat.impute.rds (written by 00_impute_counts.R)
+#   Metadata must provide age, cell_type, ident and seurat_clusters.
+#
+# Processing
+#   1. Age groups: age <= RESTAGE_AGE_CUTOFF (60) -> "youth", older -> "old".
+#      These two levels are the cell-level task used by STEP 2 and by every
+#      downstream age-group comparison.
+#   2. escape::enrichIt with the SEN_Mayo set (groups = 1000,
+#      cores = RESTAGE_AUCELL_CORES) produces the SEN_Mayo AUCell score.
+#   3. Threshold at quantile(SEN_Mayo, RESTAGE_SASP_QUANTILE) (0.90) and set
+#      cluster_id_2 to "SASP cells" or "Other".
+#   4. Plots and tests: UMAP / cell-type UMAP, CDKN1A/B, CDKN2A/B, TGFB1,
+#      CellCycleScoring with a chi-squared phase test, and SASP/Other
+#      proportions by age group.
+#   5. FindMarkers(test.use = "MAST", only.pos = TRUE, logfc.threshold = 0.2,
+#      min.pct = 0.1) followed by GO/KEGG/Reactome enrichment.
+#   6. Export counts (re-reads seurat.rds): cluster_id_2 == "SASP cells" ->
+#      SASP_counts.txt; cell_type == "T" -> T_cell_counts.txt.
+#
+# Output
+#   <data-root>/data_impute/seurat.rds
+#       Adds SEN_Mayo, cluster_id_2, group and Phase.
+#   <data-root>/senescence/<organ>/SASP_counts.txt
+#   <data-root>/senescence/<organ>/T_cell_counts.txt
+#       Counts (gene x cell). These two files are the expression entry points for
+#       every downstream Python script, so barcodes must match the metadata.
+#   <data-root>/data_impute/{txt,csv}/, *.pdf
+#       Marker tables, enrichment results and violin panels.
 library(readxl)
 library(Seurat)
 library(GSEABase)
@@ -39,9 +70,16 @@ setwd(impute_dir)
 seu_obj <- readRDS("seurat.impute.rds")
 seu_obj@meta.data$seurat_clusters <- as.factor(seu_obj@meta.data$seurat_clusters)
 
-# Create age group metadata: <= 60 -> "mid", > 60 -> "old"
-seu_obj@meta.data$group[which(seu_obj@meta.data$age <= 60)] <- "mid"
-seu_obj@meta.data$group[which(seu_obj@meta.data$age > 60)] <- "old"
+# Analysis parameters (defaults match the published configuration).
+sasp_quantile <- as.numeric(Sys.getenv("RESTAGE_SASP_QUANTILE", "0.90"))
+age_cutoff <- as.numeric(Sys.getenv("RESTAGE_AGE_CUTOFF", "60"))
+aucell_cores <- as.integer(Sys.getenv("RESTAGE_AUCELL_CORES", "8"))
+
+# Create age group metadata: age <= cutoff -> "youth", older -> "old"
+# The two levels feed the cell-level label used by STEP 2 and every downstream
+# age-group comparison, so the names stay fixed across stages.
+seu_obj@meta.data$group[which(seu_obj@meta.data$age <= age_cutoff)] <- "youth"
+seu_obj@meta.data$group[which(seu_obj@meta.data$age > age_cutoff)] <- "old"
 
 # Define gene list and convert to GeneSetCollection
 X3datasets <- c(
@@ -69,11 +107,11 @@ geneSets$geneSet1@setName <- "SEN_Mayo"
 geneSets <- GeneSetCollection(geneSets)
 
 # Calculate Enrichment Score (ES). Adjust cores as appropriate for environment
-ES <- enrichIt(obj = seu_obj, gene.sets = geneSets, groups = 1000, cores = 8)
+ES <- enrichIt(obj = seu_obj, gene.sets = geneSets, groups = 1000, cores = aucell_cores)
 
-# Add gene set score to Seurat metadata and classify top 10% as "SASP cells"
+# Add gene set score to Seurat metadata and classify the top quantile as "SASP cells"
 seu_obj <- AddMetaData(seu_obj, ES)
-q90 <- quantile(seu_obj@meta.data$SEN_Mayo, 0.90)
+q90 <- quantile(seu_obj@meta.data$SEN_Mayo, sasp_quantile)
 seu_obj@meta.data <- transform(seu_obj@meta.data,
                                cluster_id_2 = ifelse(seu_obj@meta.data$SEN_Mayo > q90, "SASP cells", "Other"))
 table(seu_obj@meta.data$cluster_id_2)
@@ -222,23 +260,14 @@ chisq.test(M)
   SASP_seu <- subset(seu_obj, cluster_id_2 == "SASP cells")
   other_seu <- subset(seu_obj, cluster_id_2 == "Other")
 
-  # Build data frames depending on number of groups present
-  if (length(table(SASP_seu@meta.data$group)) == 3) {
-    dt_SASP = data.frame(SASP = as.numeric(table(SASP_seu@meta.data$group)),
-                         ident = names(table(SASP_seu@meta.data$group)))
-    dt_other = data.frame(Other = as.numeric(table(other_seu@meta.data$group)),
-                          ident = names(table(other_seu@meta.data$group)))
-  } else {
-    dt_SASP = data.frame(SASP = as.numeric(table(SASP_seu@meta.data$group)),
-                         ident = names(table(SASP_seu@meta.data$group)))
-    dt_other = data.frame(Other = as.numeric(table(other_seu@meta.data$group)),
-                          ident = names(table(other_seu@meta.data$group)))
-  }
+  # Build data frames for the two age groups that are present
+  dt_SASP = data.frame(SASP = as.numeric(table(SASP_seu@meta.data$group)),
+                       ident = names(table(SASP_seu@meta.data$group)))
+  dt_other = data.frame(Other = as.numeric(table(other_seu@meta.data$group)),
+                        ident = names(table(other_seu@meta.data$group)))
 
   df = merge(dt_other, dt_SASP, by = "ident")
-  if (length(levels(factor(SASP_seu@meta.data$group))) == 3) {
-    df$ident <- factor(df$ident, levels = c("youth", "mid", "old"))
-  }
+  df$ident <- factor(df$ident, levels = c("youth", "old"))
 
   # Compute proportions of SASP and Other within each age group
   df$SASP_Prop <- df$SASP / rowSums(df[, c("SASP", "Other")])

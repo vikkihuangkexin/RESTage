@@ -10,12 +10,12 @@ Examples
 --------
 Dry run (prints commands, starts nothing)::
 
-    python run_alpha_beta.py --training-script 03.training.py \
+    python run_alpha_beta.py --training-script 03_train_multitask.py \
         --organ "<organ>" --pairs 1:1 0.5:1 0.5:2 --output-root runs/<organ> --dry-run
 
 Real run with extra training arguments::
 
-    python run_alpha_beta.py --training-script 03.training.py \
+    python run_alpha_beta.py --training-script 03_train_multitask.py \
         --organ "<organ>" --pairs 1:1 2:1 --output-root runs/<organ> \
         --extra-arg "--epochs 3" --extra-arg "--batch-size 8"
 """
@@ -184,7 +184,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--training-script",
         required=True,
-        help="Training entry point (for example 03.training.py)",
+        help="Training entry point (for example 03_train_multitask.py)",
     )
     parser.add_argument(
         "--python",

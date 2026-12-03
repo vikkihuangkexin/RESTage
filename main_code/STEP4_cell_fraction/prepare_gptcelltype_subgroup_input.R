@@ -1,6 +1,27 @@
 #!/usr/bin/env Rscript
 # Join GPTCelltype's immune-only labels to sample metadata from the matching Seurat RDS.
 # The resulting table is ready for STEP4's immune subgroup-abundance calculation.
+#
+# Inputs
+#   --annotations  <GPTCELLTYPE_OUT_ROOT>/<organ>/<organ>_immune_subset_final.csv
+#                  One row per immune cell with `immune_subset` and
+#                  `lineage_block` columns.
+#   --seurat-rds   Seurat object used to create that annotation; its metadata
+#                  must share the cell IDs and carry `sample` or `orig.ident`.
+#
+# Mapping
+#   immune_subset -> cell_type, lineage_block -> lineage, and is_immune = TRUE
+#   for every row (including "Immune cell (unspecified)"). `sample` is joined by
+#   cell ID from the Seurat metadata, preferring `sample` and falling back to
+#   `orig.ident`; `patient` is carried over when present.
+#
+# Notes
+#   GPTCelltype's final table holds immune cells only, so this route uses the
+#   `immune` denominator in single_cell_fraction_abundance.py. Its `T_NK`
+#   lineage stays a combined block for lineage-denominator analyses.
+#
+# Output
+#   gptcelltype_step4_cells.csv, the per-cell input for the abundance step.
 
 parse_args <- function(args) {
   out <- list()

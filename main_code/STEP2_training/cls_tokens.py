@@ -1,6 +1,6 @@
 """Shared derivation of the token sets used to initialize the virtual CLS.
 
-``01.seurat2arrow.R`` writes cytokine/SASP seed genes first in ``pos_P.csv`` and
+``01_export_seurat_arrow.R`` writes cytokine/SASP seed genes first in ``pos_P.csv`` and
 records their count as ``cy_num``. The SASP/cytokine token ids therefore come
 from the first ``cy_num`` ENSEMBL entries, in file order; that established
 ordering must not be changed.

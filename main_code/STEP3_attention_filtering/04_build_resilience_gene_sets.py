@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-04.Organ Compliance Resilience Sets.py
+04_build_resilience_gene_sets.py
 ======================================
 Produce the per-organ, per-cell-type compliance / resilience interaction tables
 (`high_set` / `low_set`) that the figure scripts consume.
@@ -85,7 +85,7 @@ avoid overwriting results.
 
 Usage
 -----
-    RESTAGE_ORGAN=<organ> python "04.Organ Compliance Resilience Sets.py"
+    RESTAGE_ORGAN=<organ> python "04_build_resilience_gene_sets.py"
 
 Requires: pandas, numpy, scikit-learn.
 """
@@ -270,7 +270,7 @@ def main():
     list_path = env_path(
         "RESTAGE_GENE_LIST", shap_dir / "result" / model / f"{cell}_list.csv")
 
-    print("== 04.Organ Compliance Resilience Sets.py")
+    print("== 04_build_resilience_gene_sets.py")
     print(f"   organ        {organ}")
     print(f"   model/cell   {model} / {cell}")
     print(f"   inputs       {result_dir}")

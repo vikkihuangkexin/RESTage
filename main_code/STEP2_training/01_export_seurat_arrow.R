@@ -1,3 +1,32 @@
+# 01_export_seurat_arrow.R - gene labels, training tables and loom export
+#
+# Input
+#   <data-root>/data_impute/seurat.rds
+#       STEP 1 object carrying SEN_Mayo, cluster_id_2 and group (youth/old).
+#   <data-root>/senescence/<organ>/no_filtered/max_min_index_<label>/
+#       cytosig_activity.txt, geneset_signature.txt
+#   <data-root>/senescence/<organ>/cell_interaction/max_min_merge_<label>.txt
+#       Selected T-cell barcodes (the CCC population).
+#   <reference-root>/cytokine_list.txt, cytokine/<CYTOKINE>.csv,
+#   gene_info_table.csv   Resolved from the data root first, then the reference
+#                         root, so bundled assets need no copy step.
+#
+# Processing
+#   1. Build the cytokine set from cytokine_list.txt plus the per-cytokine
+#      target tables.
+#   2. Split T cells into the CCC and non-CCC populations from
+#      max_min_merge_<label>.txt.
+#   3. limma/voom differential expression on group == "old" vs "youth" gives
+#      the gene-level evidence; genes correlated with an activity-blocked
+#      cytokine become positive samples, the remainder negative samples.
+#   4. Replace the expression slot with cytosig_activity values so the loom
+#      carries cytokine activity per cell, then export the loom and metadata.
+#
+# Output
+#   <data-root>/senescence/<organ>/Training/pos_P.csv, neg_P.csv,
+#       data_information.csv
+#   <data-root>/data_impute/seurat_cccFullGene_P.rds and the matching loom
+#       (seurat_cccFullGene_P.impute.loom), read by 02_tokenize_cells.py.
 library(Seurat)
 library(SeuratDisk)
 library("sceasy")
@@ -221,13 +250,13 @@ rownames(design) <- colnames(data)
 
 dge <- DGEList(counts=data)
 dge <- calcNormFactors(dge)
-cont.matrix <- makeContrasts(contrasts=paste0('old-mid'),
+cont.matrix <- makeContrasts(contrasts=paste0('old-youth'),
                              levels = design)
 de <- voom(dge,design,plot=TRUE, normalize="quantile")
 fit1 <- lmFit(de, design)
 fit2 <- contrasts.fit(fit1,cont.matrix)
 efit <- eBayes(fit2, trend=F)
-tempDEG <- topTable(efit, coef=paste0('old-mid'), n=Inf)
+tempDEG <- topTable(efit, coef=paste0('old-youth'), n=Inf)
 DEG_limma_voom  <- na.omit(tempDEG)
 DEG_limma_voom = DEG_limma_voom[rownames(DEG_limma_voom) %in% posgene,]
 write.table(DEG_limma_voom, file = file.path(activity_dir, paste0(cell_type, "-all_marker_MakerWithFullGene_overlapInteraction.csv")), sep = ",", quote = FALSE)

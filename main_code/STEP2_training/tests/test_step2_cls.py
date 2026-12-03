@@ -3,7 +3,7 @@
 
 Run from the repository root with an interpreter that has torch/transformers::
 
-    python -m unittest discover -s main_code/STEP2.Training/tests -v
+    python -m unittest discover -s main_code/STEP2_training/tests -v
 """
 
 import json
