@@ -221,6 +221,11 @@ def parse_args():
     parser.add_argument("--cells", required=True, type=Path)
     parser.add_argument("--marker")
     parser.add_argument("--reference-cell-types")
+    parser.add_argument(
+        "--subgroup-abundance",
+        action="store_true",
+        help="Calculate subgroup abundance without T-fraction or marker-fraction analysis",
+    )
     parser.add_argument("--t-fraction", action="store_true")
     parser.add_argument("--t-denominator", default="immune", choices=["immune", "all"])
     parser.add_argument("--denominator", default="immune", choices=["immune", "all", "lineage"])
@@ -233,8 +238,8 @@ def parse_args():
 
 def main():
     args = parse_args()
-    if not args.t_fraction and not args.marker:
-        raise SystemExit("Request --t-fraction, --marker, or both")
+    if not args.t_fraction and not args.marker and not args.subgroup_abundance:
+        raise SystemExit("Request --subgroup-abundance, --t-fraction, --marker, or a combination")
     if bool(args.marker) != bool(args.reference_cell_types):
         raise SystemExit("--marker and --reference-cell-types must be supplied together")
     df = load_cells(args.cells)
@@ -242,12 +247,14 @@ def main():
     if args.t_fraction:
         t_table = t_fraction(df, args.t_denominator, args.min_t_cells)
         t_table.to_csv(args.outdir / "t_fraction.csv", index=False)
+    if args.subgroup_abundance or args.marker:
+        abundance = subset_abundance(df, args.denominator)
+        abundance.to_csv(args.outdir / "subset_abundance.csv", index=False)
     if args.marker:
         reference = [item.strip() for item in args.reference_cell_types.split(",") if item.strip()]
         fractions = marker_fraction(
             df, args.marker, reference, args.positive_threshold, args.min_reference_cells
         )
-        abundance = subset_abundance(df, args.denominator)
         merged = abundance.merge(
             fractions[
                 [
@@ -264,7 +271,6 @@ def main():
             how="left",
         )
         fractions.to_csv(args.outdir / "marker_fraction.csv", index=False)
-        abundance.to_csv(args.outdir / "subset_abundance.csv", index=False)
         merged.to_csv(args.outdir / "fraction_abundance.csv", index=False)
     print(f"samples: {df['sample'].nunique()}")
     print(f"wrote: {args.outdir}")

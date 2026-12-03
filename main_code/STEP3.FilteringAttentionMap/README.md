@@ -16,8 +16,8 @@ scripts currently process T only; prior artifacts include other lineages.
 |---|---|
 | Upstream input | STEP 2 `att_map/cytokine_fullmap.csv` plus STEP 1 activity/expression tables |
 | Downstream use | Candidate SASP-target edges, gene-importance ranking, and resilience-marker selection |
-| Entry scripts | `01` -> `02` -> `03` |
-| Main outputs | `att_map_T-Cell_Top20InMap.csv`, `shap_interaction_FULL.csv`, `explainer.pkl` |
+| Entry scripts | `01` -> `02` -> `03` -> `04` |
+| Main outputs | `att_map_T-Cell_Top20InMap.csv`, paired SHAP and feature matrices, `high_set` / `low_set` interaction tables |
 
 ---
 
@@ -30,7 +30,6 @@ scripts currently process T only; prior artifacts include other lineages.
 - [Quick start](#quick-start)
 - [Script details](#script-details)
 - [Input/output contract](#inputoutput-contract)
-- [Known constraints](#known-constraints)
 
 ## Configuration
 
@@ -68,7 +67,9 @@ flowchart TD
     E --> F["shap/input/T/<cytokine>_input.csv"]
     F --> G["03.Linear SHAP Regression.py"]
     D --> G
-    G --> H["shap/result/<model>/T/shap_interaction_FULL.csv + explainer.pkl"]
+    G --> H["shap/result/<model>/T/shap_interaction_FULL.csv + shap_input_merge.csv + explainer.pkl"]
+    H --> I["04.Organ Compliance Resilience Sets.py"]
+    I --> J["data_info/plot/{high,low}_set/inter/<organ>.csv"]
 ```
 
 ## Directory contents
@@ -78,6 +79,7 @@ flowchart TD
 | [`01.Statistical Interactions.py`](./01.Statistical%20Interactions.py) | Aggregate attention, select the top 20% edges, and write summary tables/figures |
 | [`02.Linear SHAP Input.py`](./02.Linear%20SHAP%20Input.py) | Build the SHAP design matrices from STEP 1 inputs and the selected edges |
 | [`03.Linear SHAP Regression.py`](./03.Linear%20SHAP%20Regression.py) | Fit LR/RF/SVR/MLP models and write SHAP attributions |
+| [`04.Organ Compliance Resilience Sets.py`](./04.Organ%20Compliance%20Resilience%20Sets.py) | Score paired SHAP/features, apply marker direction, and write Fig 4G interaction tables |
 
 ## Dependencies
 
@@ -95,6 +97,9 @@ RESTAGE_OUTPUT_ROOT="<output-root>" \
 RESTAGE_ORGAN="<organ>" RESTAGE_DATA_ROOT="<data-root>" \
 RESTAGE_OUTPUT_ROOT="<output-root>" \
   python "<repository-root>/main_code/STEP3.FilteringAttentionMap/03.Linear SHAP Regression.py"
+RESTAGE_ORGAN="<organ>" RESTAGE_DATA_ROOT="<data-root>" \
+RESTAGE_OUTPUT_ROOT="<output-root>" \
+  python "<repository-root>/main_code/STEP3.FilteringAttentionMap/04.Organ Compliance Resilience Sets.py"
 ```
 
 Before running, point `RESTAGE_ATTENTION_ROOT` at the STEP 2 result root that
@@ -185,10 +190,32 @@ explicit cytokine-by-gene product features.
 | File | Content |
 |---|---|
 | `shap_interaction_FULL.csv` | SHAP attribution per edge-product feature, indexed by sample id |
+| `shap_input_merge.csv` | Matching interaction-feature values with the same sample IDs and column order |
 | `explainer.pkl` | Fitted SHAP explainer |
 
 These values are SHAP attributions for explicit product features, not a pairwise
 SHAP interaction-value matrix.
+
+### `04.Organ Compliance Resilience Sets.py`: marker-direction interaction tables
+
+**Purpose**: calculate each interaction's feature/SHAP correlation, vote on a
+direction per gene, cross that direction with the marker table, and write the
+`high_set` and `low_set` tables consumed by Fig 4G.
+
+**Inputs**: the paired `shap_interaction_FULL.csv` and `shap_input_merge.csv` from
+`03`, plus `<organ>/<cell>-all_marker_MakerWithFullGene_overlapInteraction.csv`.
+The two matrices are joined by sample ID and must contain the same IDs.
+
+**Direction rule**: `Pos_coutri` plus a marker in `low_list` is written to
+`low_set` (resilience); `Neg_coutri` plus a marker in `high_list` is written to
+`high_set` (compliance). Marker lists use `p_val <= RESTAGE_MARKER_P` and the
+sign of `avg_log2FC`.
+
+**Outputs**: `<output-root>/data_info/plot/{high_set,low_set}/inter/<organ>.csv`.
+Each table contains `column_name`, `gene`, `mean_abs`, and `corr`.
+
+Path overrides for nonstandard input layouts are `RESTAGE_SHAP_RESULT_DIR`,
+`RESTAGE_MARKER_TABLE`, `RESTAGE_GENE_LIST`, and `RESTAGE_SET_OUTPUT_DIR`.
 
 ## Input/output contract
 
@@ -198,7 +225,9 @@ SHAP interaction-value matrix.
 | `shap/by_map/full_attn_T_mean_test.csv` | `01` | downstream plotting | Mean attention matrix |
 | `shap/by_map/att_map_T-Cell_Top20InMap.csv` | `01` | `02`, `03` | Candidate edges |
 | `shap/input/T/<cytokine>_input.csv` | `02` | `03` | SHAP design matrices |
-| `shap/result/<model>/T/shap_interaction_FULL.csv` | `03` | downstream statistics | SHAP attribution per edge |
+| `shap/result/<model>/T/shap_interaction_FULL.csv` | `03` | `04`, figure module | SHAP attribution per edge |
+| `shap/result/<model>/T/shap_input_merge.csv` | `03` | `04`, figure module | Matching interaction-feature values |
+| `data_info/plot/{high_set,low_set}/inter/<organ>.csv` | `04` | Figure 4G | Marker-filtered interaction rows and direction scores |
 
 Interface requirements:
 
@@ -210,18 +239,8 @@ Interface requirements:
 - **Barcodes**: expression, activation, and cytokine activity are joined on their cell
   barcodes, so the same identifier convention must be used upstream.
 
-## Known constraints
-
-- The STEP 2 attention output and the STEP 1 data listed above must exist and share
-  gene and cell identifiers. These scripts are not validated end to end here because
-  the cohort data, trained model, and Python dependencies are external.
-- `01` and `03` currently hard-code T, and `02` hard-codes threshold label 15.
-  The external artifact trace confirms earlier non-T attention and SHAP outputs,
-  so these current limits change analysis scope.
-- The non-T expression/activity input schemas and their producer are not yet
-  verified. Do not substitute T tables for other lineages.
-- `03` computes SHAP values for explicit `cytosig_<cytokine> * gene_<gene>` features.
-  It is not a pairwise SHAP interaction-value estimator.
+`03` computes SHAP values for explicit `cytosig_<cytokine> * gene_<gene>` product
+features. It is not a pairwise SHAP interaction-value estimator.
 
 ---
 
