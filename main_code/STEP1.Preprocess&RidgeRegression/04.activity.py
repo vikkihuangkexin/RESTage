@@ -24,15 +24,44 @@ if not organ:
 
 err_tol = 1e-8
 verbose_flag = False
-inter_threshold = "15"
-CellType='T'
+inter_threshold = os.environ.get("RESTAGE_INTER_THRESHOLD", "15").strip() or "15"
+cell_type = os.environ.get("RESTAGE_CELL", "T").strip() or "T"
 fpath = data_root / "senescence" / organ / "no_filtered" / f"max_min_index_{inter_threshold}"
 fpath.mkdir(parents=True, exist_ok=True)
 print(fpath)
-# The cytokine signature matrix is a project input.
-signature = pandas.read_csv(data_root / "senescence" / "sasp_matrix.txt", sep='\t', index_col=0)
-t_cell_exp = pandas.read_csv(data_root / "senescence" / organ / f"{CellType}_cell_counts.txt",
-                             sep="\t", index_col=0)
+
+
+def resolve_signature_path(data_root, reference_root):
+    """Locate the cytokine signature matrix.
+
+    The runtime copy under ``<data-root>/senescence/sasp_matrix.txt`` takes
+    precedence; otherwise the bundled ``<reference-root>/sasp_matrix.txt`` is
+    used directly, so no manual copy step is required.
+    """
+    runtime_path = data_root / "senescence" / "sasp_matrix.txt"
+    if runtime_path.is_file():
+        return runtime_path
+    bundled_path = reference_root / "sasp_matrix.txt"
+    if bundled_path.is_file():
+        print(f"[info] Using bundled SASP signature matrix: {bundled_path}")
+        return bundled_path
+    raise FileNotFoundError(
+        "SASP signature matrix not found. Expected a runtime copy at "
+        f"{runtime_path} or the bundled reference at {bundled_path}. "
+        "Set RESTAGE_REFERENCE_ROOT to <repository-root>/data_references to "
+        "use the bundled matrix."
+    )
+
+
+signature = pandas.read_csv(resolve_signature_path(data_root, reference_root), sep='\t', index_col=0)
+cell_counts_path = data_root / "senescence" / organ / f"{cell_type}_cell_counts.txt"
+if not cell_counts_path.is_file():
+    raise FileNotFoundError(
+        f"Lineage expression matrix not found: {cell_counts_path}. "
+        "Generate it with the upstream preprocessing step for the requested "
+        "RESTAGE_CELL lineage."
+    )
+t_cell_exp = pandas.read_csv(cell_counts_path, sep="\t", index_col=0)
 sasp_cell_exp = pandas.read_csv(data_root / "senescence" / organ / "SASP_counts.txt",
                                 sep="\t", index_col=0)
 # Exclude cells present in both the T-cell and SASP matrices.
@@ -49,9 +78,16 @@ expression = fun_def._norm(t_cell_exp_2, filter=False, centralize=True)
 print(expression.shape)
 print(chosen_cell.shape)
 
-def profile_geneset_signature(expression,CellType):
+def profile_geneset_signature(expression, cell_type):
     signature = []
-    fin = open(reference_root / f'Tres_{CellType}.kegg')
+    kegg_path = reference_root / f'Tres_{cell_type}.kegg'
+    if not kegg_path.is_file():
+        raise FileNotFoundError(
+            f"Activation gene-set table not found: {kegg_path}. "
+            "Set RESTAGE_REFERENCE_ROOT to <repository-root>/data_references "
+            "or add the lineage-specific Tres_<CellType>.kegg file."
+        )
+    fin = open(kegg_path)
     for l in fin:
         fields = l.strip().split('\t')
 
@@ -68,7 +104,7 @@ def profile_geneset_signature(expression,CellType):
     background = signature.mean(axis=1)
     background.name = 'study bias'
 
-    X = signature.loc[:, [f'MY_{CellType}_CELL_ACTIVATION']].mean(axis=1)
+    X = signature.loc[:, [f'MY_{cell_type}_CELL_ACTIVATION']].mean(axis=1)
     X.name = 'Proliferation'
 
     X = pandas.concat([background, X], axis=1, join='inner')
@@ -80,6 +116,8 @@ def profile_geneset_signature(expression,CellType):
 
 
 def interaction_test(expression, X, y):
+    from statsmodels.stats.multitest import multipletests
+
     signal = X.loc[:, 'pivot']
     failed = []
     merge = []
@@ -113,5 +151,5 @@ result_signaling = result_signaling[2]
 result_signaling.to_csv(fpath / "cytosig_activity.txt", sep="\t")
 ###############################################################
 # compute proliferation signature
-result_prolifertion = profile_geneset_signature(expression,CellType)
+result_prolifertion = profile_geneset_signature(expression, cell_type)
 result_prolifertion.to_csv(fpath / "geneset_signature.txt", sep="\t")

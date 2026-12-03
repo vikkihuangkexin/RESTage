@@ -43,7 +43,9 @@ environment variables:
 |---|---|---|
 | `RESTAGE_ORGAN` | none (required) | Organ/cohort name used in input and output paths. There is no built-in cohort default. |
 | `RESTAGE_DATA_ROOT` | `<repository-root>/data_demo` | Root for cohort inputs and generated files. |
-| `RESTAGE_REFERENCE_ROOT` | `RESTAGE_DATA_ROOT` | Root for shared reference tables (`human_lr_pair.txt`, `Tres_<CellType>.kegg`). Set it to `<repository-root>/data_references` to use the bundled references. |
+| `RESTAGE_REFERENCE_ROOT` | `RESTAGE_DATA_ROOT` | Root for shared reference tables (`human_lr_pair.txt`, `Tres_<CellType>.kegg`, `sasp_matrix.txt`). Set it to `<repository-root>/data_references` to use the bundled references. |
+| `RESTAGE_CELL` | `T` | Lineage used by `04`: reads `<cell>_cell_counts.txt`, `Tres_<cell>.kegg`, and `MY_<cell>_CELL_ACTIVATION`. |
+| `RESTAGE_INTER_THRESHOLD` | `15` | Interaction-threshold label used in `max_min_index_*` / `max_min_merge_*` filenames. |
 
 Use a separate `RESTAGE_DATA_ROOT` for each organ run. Files such as
 `data_impute/seurat.impute.rds`, `data_impute/seurat.rds`, and the QC outputs
@@ -61,7 +63,7 @@ log2-plus-centering steps.
 |---|---|---|
 | `<data-root>/data_impute/<organ>_ori.rds` | `00` | Raw Seurat object with `nFeature_RNA`, `nCount_RNA`, and `orig.ident`; an `age` column is required later by `01`. |
 | `<reference-root>/human_lr_pair.txt` | `02` | Tab-delimited ligand-receptor table; columns 2 and 3 are ligand and receptor symbols. |
-| `<data-root>/senescence/sasp_matrix.txt` | `04` | Cytokine signature matrix in CytoSig centroid layout: rows are genes and columns are cytokines. Not bundled with the repository. |
+| `<data-root>/senescence/sasp_matrix.txt` | `04` | Cytokine signature matrix in CytoSig centroid layout: rows are genes and columns are cytokines. Bundled at `<reference-root>/sasp_matrix.txt`; `04` falls back to that copy when the runtime path is absent. |
 | `<reference-root>/Tres_<CellType>.kegg` | `04` | Activation gene sets named `MY_<CellType>_CELL_ACTIVATION`; bundled under `data_references/` for `T`. |
 
 ## Workflow overview
@@ -128,8 +130,12 @@ RESTAGE_REFERENCE_ROOT="<reference-root>" \
   python "<repository-root>/main_code/STEP1.Preprocess&RidgeRegression/04.activity.py"
 ```
 
-Before running, place `<organ>_ori.rds` and `sasp_matrix.txt` in the layout
-shown above. The repository does not include cohort expression data.
+Before running, place `<organ>_ori.rds` in the layout shown above. The
+`sasp_matrix.txt` signature matrix is bundled under
+`<repository-root>/data_references/`; `04` reads it directly when
+`<data-root>/senescence/sasp_matrix.txt` is absent, so no manual copy step is
+required as long as `RESTAGE_REFERENCE_ROOT` points at `data_references`. The
+repository does not include cohort expression data.
 
 ## Script details
 
@@ -251,16 +257,16 @@ clearly receive SASP signals; this set becomes STEP 2's modeling population.
 ### `04.activity.py`: cytokine activity and activation score
 
 **Purpose**: convert expression into pathway activity. A CytoSig ridge model
-estimates a z-score per SASP cytokine in each T cell, and
-`MY_<CellType>_CELL_ACTIVATION` yields a T-cell activation (Proliferation)
-score.
+estimates a z-score per SASP cytokine in each lineage cell, and
+`MY_<CellType>_CELL_ACTIVATION` (`RESTAGE_CELL`, default `T`) yields an
+activation (Proliferation) score.
 
 **Inputs**
 
 | File | Description |
 |---|---|
-| `<data-root>/senescence/sasp_matrix.txt` | Cytokine signature centroid matrix (rows = genes, columns = cytokines, CytoSig layout) |
-| `<data-root>/senescence/<organ>/T_cell_counts.txt` | T-cell counts |
+| `<data-root>/senescence/sasp_matrix.txt` | Cytokine signature centroid matrix (rows = genes, columns = cytokines, CytoSig layout); falls back to `<reference-root>/sasp_matrix.txt` |
+| `<data-root>/senescence/<organ>/<cell>_cell_counts.txt` | Lineage counts; `<cell>` comes from `RESTAGE_CELL` (default `T`) |
 | `<data-root>/senescence/<organ>/SASP_counts.txt` | Used to drop cells that are also SASP cells |
 | `<data-root>/senescence/<organ>/cell_interaction/max_min_merge_15.txt` | Restricts scoring to selected T cells |
 | `<reference-root>/Tres_<CellType>.kegg` | Activation gene set (`MY_<CellType>_CELL_ACTIVATION`) |
@@ -268,7 +274,7 @@ score.
 
 **Processing**
 
-1. Align barcodes (`.` vs `-` when needed) and keep only the selected T cells.
+1. Align barcodes (`.` vs `-` when needed) and keep only the selected lineage cells.
 2. `_norm(..., centralize=True)`: scale to 1e5, `log2(x + 1)`, then center per gene.
 3. **Cytokine activity**: `ridge_significance_test(signature, expression, alpha = 1e4)`; keep the t-statistic matrix.
 4. **Activation score**: build a 0/1 gene-set matrix from the `MY_<CellType>_CELL_ACTIVATION` row, add the
@@ -279,7 +285,7 @@ score.
 | File | Content |
 |---|---|
 | `<data-root>/senescence/<organ>/no_filtered/max_min_index_15/cytosig_activity.txt` | Cytokine activity z-scores (cytokine x cell) |
-| `<data-root>/senescence/<organ>/no_filtered/max_min_index_15/geneset_signature.txt` | Activation score per T cell |
+| `<data-root>/senescence/<organ>/no_filtered/max_min_index_15/geneset_signature.txt` | Activation score per lineage cell |
 
 ---
 
@@ -324,9 +330,11 @@ and barcode spelling are the interface contract.
 
 ## Known constraints
 
-- Cohort expression data, `sasp_matrix.txt`, the `CytoSig` package with its local
+- Cohort expression data, the `CytoSig` package with its local
   `ridge_significance` extension, and the R analysis packages are not bundled.
-  Syntax checks do not constitute an end-to-end validation.
+  `sasp_matrix.txt` is bundled under `data_references/`; `04` falls back to it
+  when the runtime copy is missing. Syntax checks do not constitute an
+  end-to-end validation.
 - `01` requires the `age`, `cell_type`, `ident`, and `seurat_clusters` metadata columns and
   writes most intermediate tables into `<data-root>/data_impute/`; use one data root
   per organ so shared intermediate filenames do not overwrite another run.
