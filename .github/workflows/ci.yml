@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  python-tests:
+    name: Python tests (3.10)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pandas numpy PyYAML
+      - name: Compile every Python entry point
+        run: |
+          python -m compileall -q restage_runner.py run_step1.py run_step2.py run_step3.py main_code analysis
+      - name: SASP reference unit tests
+        working-directory: analysis/sasp_reference
+        run: python tests/test_sasp_reference.py
+      - name: Runner dry runs resolve commands
+        run: |
+          python run_step1.py --dry-run --organ liver
+          python run_step2.py --dry-run --organ liver
+          python run_step3.py --dry-run --organ liver
+
+  step2-tests:
+    name: STEP 2 model and runner tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install CPU PyTorch and model dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.2.2
+          python -m pip install "transformers==4.40.0" "datasets==2.18.0" pandas numpy scikit-learn pyarrow
+      - name: Run STEP 2 tests
+        run: python -m unittest discover -s main_code/STEP2_training/tests -v
+
+  r-parse:
+    name: R syntax check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: "4.3.2"
+      - name: Parse every R script
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            if ! Rscript -e "invisible(parse('$f')); cat('ok\n')" >/dev/null 2>&1; then
+              echo "parse error: $f"
+              Rscript -e "invisible(parse('$f'))" || true
+              fail=1
+            fi
+          done < <(find main_code analysis envs -name '*.R' -type f)
+          exit $fail
+
+  yaml-lint:
+    name: Configuration check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Validate config.yaml and the environment files
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install PyYAML
+          python - <<'PY'
+          import pathlib, yaml
+          for path in [pathlib.Path("config.yaml"),
+                       pathlib.Path("envs/python-environment.yaml"),
+                       pathlib.Path("envs/r-environment.yaml")]:
+              data = yaml.safe_load(path.read_text())
+              assert isinstance(data, dict), path
+              print(f"ok {path}")
+          PY
