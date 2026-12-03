@@ -8,7 +8,8 @@ are reference inputs, not cohort-level expression or result data.
 
 | Files | Contents and observed shape | Code use |
 |---|---|---|
-| `cytokine_list.txt` | One `cytokine` column; 48 entries | STEP 2 `01.seurat2arrow.R` intersects this list with cytokines measured in the STEP 1 activity table before building positive-gene sets. |
+| `cytokine_list.txt` | One `cytokine` column | STEP 2 `01.seurat2arrow.R` intersects this list with cytokines measured in the STEP 1 activity table before building positive-gene sets. |
+| `sasp_matrix.txt` | SASP gene-by-cytokine signature matrix | Reference asset in this directory; STEP 1 `04.activity.py` reads its runtime copy from `<data-root>/senescence/sasp_matrix.txt`. |
 | `cytokine/<CYTOKINE>.csv` | 48 one-column tables named `SYMBOL`; each contains target-gene symbols (60–521 rows in the current files) | STEP 2 `01.seurat2arrow.R` reads the table for each selected cytokine, adds the target symbols to the seed-gene set, and maps symbols to Ensembl IDs with `org.Hs.eg.db`. |
 | `gene_info_table.csv` | 80,529 rows; index plus `ensembl_id`, `gene_name`, and `gene_type` | STEP 2 `03.training.py` and `04.att_map_saving.py` use the mapping to label token IDs and export gene-level attention results. |
 | `human_lr_pair.txt` | 3,399 rows including a header; 10 tab-separated columns. The relevant fields are `ligand_gene_symbol` and `receptor_gene_symbol`. | STEP 1 `02.cell_interaction_2.py` uses the second and third columns as ligand/receptor symbols when calculating per-sample SASP-to-T-cell communication scores. |
@@ -31,6 +32,9 @@ The STEP 1 references are configurable without copying them. STEP 2's cytokine
 list/target tables still need to follow its legacy layout; the gene mapping is
 read from the STEP 2 data root. Do not assume every asset in this directory is
 automatically discovered by every stage.
+
+The SASP reference module includes an installer for copying this matrix to the
+runtime data root used by STEP 1.
 
 ## Interface notes
 
