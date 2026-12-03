@@ -1,0 +1,7 @@
+# interpreter caches
+__pycache__/
+*.pyc
+
+# R session leftovers
+Rplots.pdf
+.Rhistory
