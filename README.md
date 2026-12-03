@@ -19,6 +19,10 @@ The repository is organized into four distinct stages. See the
 [workflow map, compact examples, data shapes, and orchestration guidance](docs/workflow_examples.md)
 for the cross-stage data flow and example commands.
 
+<p align="center">
+  <img width="2100" alt="RESTage workflow overview" src="https://github.com/user-attachments/assets/ea491c01-5558-45d6-9b74-77da4c4ada0f" />
+</p>
+
 | Module | Role | Documentation |
 |---|---|---|
 | STEP 1 · Preprocessing and signal scoring | QC/imputation, SASP labels, communication scores, and activity matrices | [README](<main_code/STEP1.Preprocess&RidgeRegression/README.md>) |
@@ -32,6 +36,4 @@ Stages and optional analyses have explicit input contracts and may use
 different runtimes, so run them with the commands in their module READMEs.
 GPTCelltype is an optional analysis in this repository that can produce
 subgroup labels for STEP 4; it is invoked when needed.
-
-<img width="3000" height="3679" alt="f8a4368682be123c57dbb1a03905c8d" src="https://github.com/user-attachments/assets/ea491c01-5558-45d6-9b74-77da4c4ada0f" />
 
