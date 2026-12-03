@@ -345,8 +345,10 @@ class RestageModelTests(unittest.TestCase):
         stripped = restage_model.strip_cls_from_attentions(
             outputs["cls"].attentions
         )
-        matrix = stripped[0][0].mean(dim=0).numpy()
-        self.assertEqual(matrix.shape, (gene_ids.size(1), gene_ids.size(1)))
+        # Shape checks stay on the tensor: the test does not need the numpy
+        # bridge, so it also runs where torch and numpy have different ABIs.
+        matrix = stripped[0][0].mean(dim=0)
+        self.assertEqual(tuple(matrix.shape), (gene_ids.size(1), gene_ids.size(1)))
 
         token_to_symbol = {
             int(token): f"G{int(token)}" for token in gene_ids[0].tolist()

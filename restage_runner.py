@@ -131,16 +131,23 @@ def build_env(config: dict) -> dict:
     return env
 
 
-def resolve(runtime: str, config: dict, env: dict) -> str:
-    """Resolve the interpreter for a runtime key and fail with a clear message."""
+def resolve(runtime: str, config: dict, env: dict, dry_run: bool = False) -> str:
+    """Resolve the interpreter for a runtime key.
+
+    A missing interpreter is fatal for a real run. During ``--dry-run`` the
+    configured name is echoed instead, so the command lines can be inspected on a
+    host that only has one of the two runtimes installed.
+    """
     if runtime == "python":
         configured = cfg_get(config, "runtime.python", "")
         env_override = env.get("RESTAGE_PYTHON")
         fallback = sys.executable
+        default_name = "python3"
     else:
         configured = cfg_get(config, "runtime.rscript", "")
         env_override = env.get("RESTAGE_RSCRIPT")
         fallback = "Rscript"
+        default_name = "Rscript"
 
     for candidate in (env_override, str(configured)):
         if candidate:
@@ -150,6 +157,12 @@ def resolve(runtime: str, config: dict, env: dict) -> str:
     found = shutil.which(fallback)
     if found:
         return found
+
+    if dry_run:
+        echo = str(env_override or configured or default_name)
+        print(f"  # {runtime} interpreter not found; showing '{echo}'", file=sys.stderr)
+        return echo
+
     key = "python" if runtime == "python" else "rscript"
     raise SystemExit(
         f"Cannot find the {runtime} interpreter. Set runtime.{key} in "
@@ -158,12 +171,24 @@ def resolve(runtime: str, config: dict, env: dict) -> str:
 
 
 # --------------------------------------------------------------------- runtime
-def step_command(stage: str, step: str, config: dict, env: dict) -> List[str]:
+def step_command(
+    stage: str,
+    step: str,
+    config: dict,
+    env: dict,
+    interpreters: Dict[str, str] | None = None,
+    dry_run: bool = False,
+) -> List[str]:
     """Build the command line for one stage step."""
     script = dict((s, p) for s, p, _ in STAGES[stage])
     runtimes = dict((s, r) for s, _, r in STAGES[stage])
     path = REPO_ROOT / script[step]
-    interpreter = resolve(runtimes[step], config, env)
+    if not path.is_file():
+        raise SystemExit(f"Stage script not found: {path}")
+    if interpreters and runtimes[step] in interpreters:
+        interpreter = interpreters[runtimes[step]]
+    else:
+        interpreter = resolve(runtimes[step], config, env, dry_run=dry_run)
     command = [interpreter, str(path)]
 
     # STEP 2 scripts take explicit flags; the other stages read the environment.
@@ -224,9 +249,17 @@ def run_stage(
     print(f"  reference root : {cfg_get(config, 'paths.reference_root', '')}")
     print(f"  output root    : {cfg_get(config, 'paths.output_root', '') or cfg_get(config, 'paths.data_root')}")
 
+    # Resolve each runtime once, so a missing interpreter is reported once.
+    interpreters = {
+        runtime: resolve(runtime, config, env, dry_run=dry_run)
+        for runtime in sorted({runtime for _, _, runtime in steps})
+    }
+
     failures = 0
     for step, script, runtime in steps:
-        command = step_command(stage, step, config, env)
+        command = step_command(
+            stage, step, config, env, interpreters=interpreters, dry_run=dry_run
+        )
         printable = " ".join(command)
         print(f"\n[{stage} {step}] {script}")
         print(f"  $ {printable}")
