@@ -1,0 +1,61 @@
+RESTage
+Copyright (c) the RESTage authors
+
+This product includes software and data derived from the projects listed below.
+Each entry names the upstream project, its licence, and where it is used in
+this repository.
+
+--------------------------------------------------------------------------------
+Hugging Face Transformers (Apache License 2.0)
+https://github.com/huggingface/transformers
+
+main_code/STEP2_training/model.py builds the RESTage encoder from the
+transformers BERT classes (BertConfig, BertPreTrainedModel) and adds only the
+RESTage-specific pieces: the virtual CLS embedding, the two task heads and the
+alpha/beta loss. Encoder layers, attention and embedding implementations are
+imported from the installed transformers package and are not copied here.
+
+--------------------------------------------------------------------------------
+Geneformer (Apache License 2.0)
+https://huggingface.co/ctheodoris/Geneformer
+
+main_code/STEP2_training/02_tokenize_cells.py, 03_train_multitask.py and
+04_export_attention.py import ``geneformer.pretrainer.token_dictionary`` for the
+gene-to-token mapping. The pretrained 6-layer backbone (hidden size 256, 4
+attention heads, 25426 tokens) is loaded from a local model directory.
+
+--------------------------------------------------------------------------------
+Geneformer package (Apache License 2.0)
+https://github.com/jkobject/geneformer
+
+Pinned in envs/requirements-step2.txt for the ``geneformer`` import path used by
+the tokenisation and training scripts.
+
+--------------------------------------------------------------------------------
+ridge_significance (GNU General Public License v3.0)
+https://github.com/data2intelligence/ridge_significance
+
+main_code/STEP1_preprocess/interaction_math.py imports the compiled
+``ridge_significance`` extension for ridge regression with significance testing.
+The extension links against GSL.
+
+--------------------------------------------------------------------------------
+CytoSig (MIT License)
+https://github.com/data2intelligence/CytoSig
+
+The cytokine signature centroids in data_references/sasp_matrix.txt follow the
+CytoSig centroid layout, and the package is pinned in
+envs/requirements-step1.txt so the matrix can be regenerated from the same
+source.
+
+--------------------------------------------------------------------------------
+Seurat, SAVER, escape/AUCell, limma, edgeR, clusterProfiler, MAST and the other
+R packages listed in envs/install_r_packages.R are used as installed
+dependencies and are not redistributed here.
+
+--------------------------------------------------------------------------------
+data_references/human_lr_pair.txt, data_references/Tres_*.kegg,
+data_references/cytokine_list.txt and data_references/cytokine/ collect
+ligand-receptor pairs, MSigDB KEGG gene sets, and cytokine target gene lists
+that were compiled from public resources. See data_references/README.md for the
+per-file provenance.

@@ -1,0 +1,27 @@
+# STEP 1 Python requirements: interaction scoring and cytokine activity.
+#
+#   pip install -r envs/requirements-step1.txt
+#
+# ridge_significance is a compiled C extension that links against GSL. Install
+# libgsl first (conda-forge gsl, or `sudo apt install libgsl-dev`) and export
+# CFLAGS/LDFLAGS to the GSL prefix before pip builds it, e.g.
+#   CFLAGS=-I$CONDA_PREFIX/include LDFLAGS=-L$CONDA_PREFIX/lib \
+#     pip install -r envs/requirements-step1.txt
+
+numpy==1.26.4
+pandas==2.2.2
+scipy==1.13.0
+statsmodels==0.14.2
+anndata==0.10.8
+h5py==3.11.0
+PyYAML==6.0.1
+openpyxl==3.1.2
+
+# Ridge regression with significance testing (GSL-based, imported as
+# `ridge_significance` in main_code/STEP1_preprocess/interaction_math.py).
+ridge_significance @ git+https://github.com/data2intelligence/ridge_significance@5ba19d081ecf704ef992308b95740b23aebe7da3
+
+# CytoSig provides the cytokine signature centroids that
+# data_references/sasp_matrix.txt is derived from; the package is pinned here so
+# the reference matrix can be regenerated from the same source.
+CytoSig @ git+https://github.com/data2intelligence/CytoSig@ce53cc7f496f996dc0f759652e21afcd0f20bb8e

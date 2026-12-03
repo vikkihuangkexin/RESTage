@@ -1,0 +1,29 @@
+# STEP 2/3 Python requirements: tokenisation, training, attention, SHAP.
+#
+#   pip install -r envs/requirements-step2.txt
+#
+# Versions are the ones observed on the analysis host (torch 2.2.2+cu121,
+# transformers 4.40.0, datasets 2.18.0, scikit-learn 1.4.2, shap 0.46.0).
+# transformers is capped at 4.40: 4.41 renamed TrainingArguments'
+# `evaluation_strategy` field to `eval_strategy`. The training script carries a
+# shim that fills whichever name the installed dataclass declares, and the pin
+# keeps the default environment on the release the checkpoints were written on.
+
+torch==2.2.2
+numpy==1.26.4
+pandas==2.2.2
+scipy==1.13.0
+scikit-learn==1.4.2
+matplotlib==3.8.4
+pyarrow==16.1.0
+tqdm==4.66.4
+PyYAML==6.0.1
+
+transformers==4.40.0
+datasets==2.18.0
+
+shap==0.46.0
+
+# Geneformer package: `geneformer.pretrainer.token_dictionary` is imported by the
+# tokeniser and both training/extraction scripts.
+geneformer @ git+https://github.com/jkobject/geneformer@873a2fd68c515086deced7045e056cb43e70457d

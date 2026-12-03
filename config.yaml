@@ -1,0 +1,56 @@
+# RESTage run configuration.
+#
+# Every entry point (run_step1.py / run_step2.py / run_step3.py) reads this
+# file, converts it into RESTAGE_* environment variables, and runs the scripts
+# of that stage in order. Command-line flags override individual keys, so a
+# one-off run does not need a copied config.
+#
+# Relative paths are resolved against the repository root.
+
+runtime:
+  python: python3          # interpreter that has the STEP 1/2/3 Python packages
+  rscript: Rscript         # Rscript that has the STEP 1/2 R packages
+
+organ: liver               # cohort name under <data_root>/senescence
+
+paths:
+  data_root: data_demo     # cohort inputs and generated files
+  reference_root: data_references
+  result_root: check       # STEP 2 training runs
+  output_root: ""          # empty -> data_root
+  attention_root: outputs  # STEP 2 attention maps (RESTAGE_ATTENTION_ROOT)
+
+preprocess:
+  qc:
+    min_genes: 200
+    min_counts: 1000
+    max_counts: 20000
+    max_percent_mt: 10
+  saver_ncores: 4
+  sasp_quantile: 0.90
+  age_cutoff: 60
+  aucell_cores: 8
+
+interaction:
+  cutoff: 0.15             # normalised communication score threshold
+  label: "15"              # suffix used in max_min_index_* / max_min_merge_*
+  cell_type: T             # lineage scored by 04 and by STEP 3
+
+training:
+  pretrained_model: demo_model
+  tasks: class             # class | regression
+  alpha: 0.4               # cell-loss weight
+  beta: 0.6                # gene-loss weight
+  epochs: 15
+  learning_rate: 5e-4
+  batch_size: 20
+  subsample_size: 10000
+  freeze_layers: 4
+  seed: 42
+  deterministic: false
+
+attention:
+  layer_idx: 5             # 0-based encoder layer used for the attention maps
+
+shap:
+  model: LR                # LR | MLP | SVR | RF

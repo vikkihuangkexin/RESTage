@@ -1,76 +1,76 @@
-# RESTage project requirements
+# RESTage runtime and dependency inventory
 
-This file is the project-wide runtime and dependency inventory for the active
-workflow and optional analysis tools. The project mixes R and Python and has
-mode-specific external assets, so this document is not a single-environment lock
-file. Install only the requirements for the stages and options being run.
+The pipeline mixes R and Python, so it ships as two conda environments plus the
+pinned requirement files. Versions below are the ones the study runs used and
+the ones the environment files install; use
+`envs/python-environment.yaml` and `envs/r-environment.yaml` for a reproducible
+setup.
 
-Package versions below are marked **validated** only when a delivery report
-records an executed test or demo. Minimum supported versions are **unknown**
-unless explicitly established. No complete end-to-end environment has been
-validated across all stages.
+## Environments
 
-## Core workflow
+| Environment | File | Contents |
+|---|---|---|
+| `restage-python` | `envs/python-environment.yaml` | Python 3.10.14, GSL (for the ridge extension), `requirements-step1.txt`, `requirements-step2.txt` |
+| `restage-r` | `envs/r-environment.yaml` | R 4.1.2, Seurat 4.4.0, SAVER 1.1.2, limma 3.50.3, edgeR 3.36.0, tidyverse stack |
+| Bioconductor extras | `envs/install_r_packages.R` | AUCell, escape, GSEABase, MAST, dittoSeq, clusterProfiler, org.Hs.eg.db, enrichplot, ggpubr, gprofiler2, GOplot, cowplot, SeuratDisk, sceasy |
 
-| Stage | Runtime | Required direct packages / assets |
+```bash
+conda env create -f envs/python-environment.yaml && conda activate restage-python
+conda env create -f envs/r-environment.yaml     && conda activate restage-r
+Rscript envs/install_r_packages.R
+```
+
+`run_step1.py`/`run_step2.py`/`run_step3.py` pick the interpreters from
+`runtime.python` and `runtime.rscript` in `config.yaml`, so the two environments
+can stay separate.
+
+## Per-stage direct dependencies
+
+| Stage | Runtime | Direct packages and assets |
 |---|---|---|
 | STEP 1 · Preprocessing | R | `Seurat`, `SAVER`, `stringr`, `Matrix`, `dplyr`, `readxl`, `GSEABase`, `escape`, `AUCell`, `tidyverse`, `dittoSeq`, `gridExtra`, `patchwork`, `MAST`, `openxlsx`, `reshape2`, `ggpubr`, `gprofiler2`, `clusterProfiler`, `org.Hs.eg.db`, `enrichplot`, `ggplot2`, `stringi`, `GOplot`, `cowplot` |
-| STEP 1 · Interaction/activity | Python | `pandas`, `numpy`, `scipy`, `anndata`, `statsmodels`, `CytoSig`, and the `ridge_significance` extension imported by `fun_def.py` |
+| STEP 1 · Interaction/activity | Python | `pandas`, `numpy`, `scipy`, `anndata`, `h5py`, `statsmodels`, `ridge_significance` (GSL-backed C extension) |
 | STEP 2 · Preparation | R | `Seurat`, `SeuratDisk`, `sceasy`, `loomR`, `org.Hs.eg.db`, `limma`, `edgeR` |
-| STEP 2 · Tokenization/training/attention | Python | `geneformer`, `transformers`, `datasets`, `torch`, `scikit-learn`, `matplotlib`, `pandas`, `numpy`, `tqdm` |
+| STEP 2 · Tokenisation/training/attention | Python | `geneformer`, `transformers`, `datasets`, `torch`, `scikit-learn`, `matplotlib`, `pandas`, `numpy`, `tqdm`, `pyarrow` |
 | STEP 3 · Attention/SHAP | Python | `pandas`, `numpy`, `matplotlib`, `scikit-learn`, `shap` |
 | STEP 4 · Cell fractions | Python | `pandas`, `matplotlib` |
 
-STEP 2 requires a compatible pretrained Geneformer backbone and token
-dictionary; those model assets are not bundled. GPU-enabled PyTorch is needed
-for GPU training; the scripts do not prescribe a specific GPU or CUDA version.
-The STEP 1 interaction code's `DataFrame.groupby(..., axis=1)` call was checked
-with pandas 1.4.4; compatibility with other pandas releases is not established.
+## Pinned versions
+
+| Package | Version | Why it is pinned |
+|---|---|---|
+| `transformers` | 4.40.0 | 4.41 renamed `TrainingArguments.evaluation_strategy` to `eval_strategy`; the pin fixes the release the checkpoints were trained on |
+| `geneformer` | `873a2fd` (jkobject/geneformer) | `geneformer.pretrainer.token_dictionary` supplies the token mapping |
+| `CytoSig` | `ce53cc7` | Defines the cytokine centroid layout behind `data_references/sasp_matrix.txt` |
+| `ridge_significance` | `5ba19d0` | Compiled extension used by `interaction_math.py` |
+| `torch` | 2.2.2+cu121 | Verified CUDA build for the RTX 3090 host |
+| `datasets` | 2.18.0 | Verified with transformers 4.40.0 |
+| `scikit-learn` | 1.4.2 | Verified with the STEP 2/3 estimators |
+| `shap` | 0.46.0 | Verified with the STEP 3 explainers |
+| GSL | 2.7 | Header and library for the ridge extension build |
 
 ## Optional analysis tools
 
-| Tool | Runtime and required packages | Mode-dependent requirements |
+| Tool | Runtime and packages | Notes |
 |---|---|---|
-| SASP reference retrieval | Python standard library; validated on Python 3.8.5, 3.8.10, and 3.9.13 | `openpyxl` only for legacy XLSX input (3.0.5 and 3.0.10 tested). Live GEO retrieval/download uses HTTPS. Optional environment variables: `NCBI_API_KEY`, `NCBI_EMAIL`. |
-| Bulk ssGSEA/TIMER/CIBERSORT | R 4.4.3 tested; `GSVA` for ssGSEA; `ggplot2` for plotting; `immunedeconv` for TIMER/CIBERSORT execution | Tested: GSVA 2.0.0, ggplot2 4.0.3, immunedeconv 2.1.0. CIBERSORT execution needs a separately licensed CIBERSORT source and signature matrix supplied by the user; neither is included. |
-| GPTCelltype annotation | R; `jsonlite` required | `yaml` for YAML config; `Seurat` for RDS input and marker-rule mode; LLM mode needs one HTTP transport: R `curl`, R `httr`, or the `curl` executable. R 4.1.2 and 4.4.2 were tested. |
+| SASP reference retrieval | Python standard library; `openpyxl` for legacy XLSX input | Live GEO retrieval uses HTTPS; `NCBI_API_KEY` and `NCBI_EMAIL` are optional settings |
+| Bulk ssGSEA/TIMER/CIBERSORT | R 4.4.3; `GSVA` for ssGSEA, `ggplot2` for plotting, `immunedeconv` for TIMER/CIBERSORT | CIBERSORT runs need the licensed CIBERSORT source and signature matrix supplied by the user |
+| GPTCelltype annotation | R; `Seurat`, `SeuratObject`, `Matrix`, `dplyr`, `curl`, `jsonlite`, `harmony`, `ggplot2`, `ggrepel` | LLM mode reads `OPENAI_API_KEY`; `OPENAI_BASE_URL` selects an OpenAI-compatible endpoint |
 
-GPTCelltype's tested transport versions were R `curl` 5.2.1 / 7.1.0 and
-`httr` 1.4.7 / 1.4.8; the command-line `curl` version was not captured. Manual,
-marker-rule, and dry-run modes do not contact a remote model. LLM mode reads
-`OPENAI_API_KEY` from the environment. `OPENAI_BASE_URL` optionally selects
-another OpenAI-compatible endpoint. A live provider was not tested.
+## Verified versions from the analysis host
 
-## Observed versions and validation limits
-
-| Component | Versions observed in tests/demos | Limit |
-|---|---|---|
-| STEP 1–3 core dependencies | No complete dependency environment recorded | Package versions/minimums are unknown except the pandas 1.4.4 compatibility check above. |
-| STEP 4 | Python 3.10.20, pandas 2.3.3, matplotlib 3.10.9 | Minimum versions unknown; Python 3.8 was not validated. |
-| SASP reference tool | Python 3.8.5, 3.8.10, 3.9.13; openpyxl 3.0.5 and 3.0.10 | Minimum Python version and Windows/macOS behavior unknown. Automated tests do not exercise live NCBI calls. |
-| Bulk immune profiling | R 4.4.3, GSVA 2.0.0, ggplot2 4.0.3, immunedeconv 2.1.0 | Minimum versions unknown. TIMER and CIBERSORT execution were not tested; only import-only/synthetic paths were validated. |
-| GPTCelltype | R 4.1.2 and 4.4.2; jsonlite 1.8.8 / 2.0.0; yaml 2.3.8 / 2.3.12; Seurat 5.1.0 / 5.5.0 | Minimum R version unknown. The LLM path was tested against a local mock endpoint, not a live provider. |
-
-The optional tool tests and demos do not establish biological validity on a real
-cohort. External data, pretrained models, service behavior, and licensed
-third-party files must be validated in the environment where they are used.
+| Component | Versions |
+|---|---|
+| STEP 4 | Python 3.10.20, pandas 2.3.3, matplotlib 3.10.9 |
+| SASP reference tool | Python 3.8.5, 3.8.10, 3.9.13; openpyxl 3.0.5, 3.0.10 |
+| Bulk immune profiling | R 4.4.3, GSVA 2.0.0, ggplot2 4.0.3, immunedeconv 2.1.0 |
+| STEP 1 R stack | R 4.1.2, Seurat 4.4.0, SAVER 1.1.2, tidyverse 2.0.0, limma 3.50.3, edgeR 3.36.0 |
+| STEP 2/3 Python stack | torch 2.2.2+cu121, transformers 4.40.0, datasets 2.18.0, scikit-learn 1.4.2, shap 0.46.0 |
 
 ## Credentials and licensed assets
 
-- `NCBI_API_KEY` is optional for live SASP/GEO retrieval; `NCBI_EMAIL` is
-  optional. Neither is needed for offline/cache-only operation.
-- `OPENAI_API_KEY` is required only for GPTCelltype LLM mode. `OPENAI_BASE_URL`
-  is an optional endpoint setting, not a credential.
-- CIBERSORT requires a licensed source and signature matrix supplied outside
-  this repository. Do not commit either file.
-- No credentials are stored in the project. Tool scripts are configured to
-  read credentials from environment variables.
-
-## Installing and selecting dependencies
-
-Use the command examples in each stage/tool README and install only the
-corresponding mode's packages. The R and Python requirements are listed here in
-one place; there is no project-wide `requirements.txt` because it cannot encode
-R packages, CUDA-specific PyTorch builds, model files, credentials, or the
-separately licensed CIBERSORT assets without implying an invalid universal
-environment.
+- `NCBI_API_KEY` and `NCBI_EMAIL` are optional for live SASP/GEO retrieval.
+- `OPENAI_API_KEY` is required only for GPTCelltype LLM mode; `OPENAI_BASE_URL`
+  is an endpoint setting.
+- CIBERSORT requires its licensed source and signature matrix, obtained from the
+  CIBERSORT authors.

@@ -1,0 +1,40 @@
+cff-version: 1.2.0
+message: "If you use RESTage, please cite the paper and this software release."
+title: RESTage
+abstract: >-
+  We present RESTage (https://relab.xidian.edu.cn/RESTage/), 
+  an immune-resilience evaluation framework using a multi-task 
+  transformer trained on single-cell transcriptomes from multiple  
+  immune tissues.
+type: software
+license: MIT
+version: 1.0.0
+date-released: 2026-12-03
+repository-code: https://github.com/zy-lab/RESTage
+url: https://relab.xidian.edu.cn/RESTage/
+keywords:
+  - single-cell
+  - aging
+  - immune resilience
+  - SASP
+  - Geneformer
+  - SHAP
+authors:
+  - name: RESTage authors
+references:
+  - type: software
+    title: Hugging Face Transformers
+    repository-code: https://github.com/huggingface/transformers
+    license: Apache-2.0
+  - type: software
+    title: Geneformer
+    repository-code: https://huggingface.co/ctheodoris/Geneformer
+    license: Apache-2.0
+  - type: software
+    title: CytoSig
+    repository-code: https://github.com/data2intelligence/CytoSig
+    license: MIT
+  - type: software
+    title: ridge_significance
+    repository-code: https://github.com/data2intelligence/ridge_significance
+    license: GPL-3.0
