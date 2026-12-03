@@ -3,7 +3,7 @@
 Build the STEP 1 cytokine signature matrix from the merged log-ratio table
 ========================================================================
 Projects a merged log-ratio table (for example, `52sasp_raw.txt`) into the gene × cytokine
-matrix that `04.activity.py` hands to CytoSig. This is the projection stage that
+matrix that `04_score_cytokine_activity.py` hands to CytoSig. This is the projection stage that
 had no script in the analysis tree; the mapping below was recovered by comparing
 the two files cell by cell, not guessed from filenames.
 

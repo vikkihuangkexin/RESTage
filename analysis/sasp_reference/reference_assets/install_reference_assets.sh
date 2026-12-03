@@ -10,7 +10,7 @@
 #
 # Default target: <repo>/data_references/sasp_matrix.txt
 # Optional target: <data-root>/senescence/sasp_matrix.txt, which is where
-# STEP 1 04.activity.py actually reads it from when RESTAGE_DATA_ROOT is set.
+# STEP 1 04_score_cytokine_activity.py actually reads it from when RESTAGE_DATA_ROOT is set.
 #
 # Existing files are never overwritten unless --force is given.
 set -euo pipefail
