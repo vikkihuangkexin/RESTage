@@ -39,14 +39,22 @@ if not output_root.is_absolute():
     output_root = repo_root / output_root
 output_root = output_root.resolve()
 
-cell_type = "T"
+cell_type = os.environ.get("RESTAGE_CELL", "T").strip() or "T"
 shap_dir = output_root / "senescence" / organ / "shap"
 input_dir = shap_dir / "input" / cell_type
 interaction_path = shap_dir / "by_map" / f"att_map_{cell_type}-Cell_Top20InMap.csv"
 result_root = shap_dir / "result"
 input_files = sorted(input_dir.glob("*_input.csv"))
 if not input_files:
-    raise FileNotFoundError(f"No SHAP input files found in: {input_dir}")
+    raise FileNotFoundError(
+        f"No SHAP input files found in: {input_dir}. Run STEP 3 `02` with "
+        f"RESTAGE_CELL={cell_type} first."
+    )
+if not interaction_path.is_file():
+    raise FileNotFoundError(
+        f"Interaction edge table not found: {interaction_path}. Run STEP 3 "
+        f"`01` with RESTAGE_CELL={cell_type} first."
+    )
 
 designs = []
 activation = None

@@ -79,6 +79,10 @@ Optional:
     RESTAGE_GENE_LIST       direct override for the fallback gene list
     RESTAGE_SET_OUTPUT_DIR  direct override for the high_set / low_set output root
 
+The default high_set / low_set paths contain the organ but not the lineage, so
+run one lineage per output root (or set RESTAGE_SET_OUTPUT_DIR per lineage) to
+avoid overwriting results.
+
 Usage
 -----
     RESTAGE_ORGAN=<organ> python "04.Organ Compliance Resilience Sets.py"

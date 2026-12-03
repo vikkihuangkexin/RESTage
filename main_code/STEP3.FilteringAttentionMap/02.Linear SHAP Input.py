@@ -17,6 +17,9 @@ organ = os.environ.get("RESTAGE_ORGAN", "")
 if not organ:
     raise SystemExit("Set RESTAGE_ORGAN to the input organ/cohort name before running this script.")
 
+cell_type = os.environ.get("RESTAGE_CELL", "T").strip() or "T"
+threshold = os.environ.get("RESTAGE_INTER_THRESHOLD", "15").strip() or "15"
+
 data_root_value = os.environ.get("RESTAGE_DATA_ROOT")
 data_root = Path(data_root_value).expanduser() if data_root_value else repo_root / "data_demo"
 if not data_root.is_absolute():
@@ -29,12 +32,29 @@ if not output_root.is_absolute():
 output_root = output_root.resolve()
 
 senescence_dir = data_root / "senescence" / organ
-threshold = "15"
 activity_dir = senescence_dir / "no_filtered" / f"max_min_index_{threshold}"
-expression_path = senescence_dir / "T_cell_counts.txt"
-edge_path = output_root / "senescence" / organ / "shap" / "by_map" / "att_map_T-Cell_Top20InMap.csv"
-input_dir = output_root / "senescence" / organ / "shap" / "input" / "T"
+expression_path = senescence_dir / f"{cell_type}_cell_counts.txt"
+edge_path = (
+    output_root
+    / "senescence"
+    / organ
+    / "shap"
+    / "by_map"
+    / f"att_map_{cell_type}-Cell_Top20InMap.csv"
+)
+input_dir = output_root / "senescence" / organ / "shap" / "input" / cell_type
 input_dir.mkdir(parents=True, exist_ok=True)
+
+if not expression_path.is_file():
+    raise FileNotFoundError(
+        f"Lineage expression matrix not found: {expression_path}. "
+        "Set RESTAGE_CELL to the lineage whose upstream counts exist."
+    )
+if not edge_path.is_file():
+    raise FileNotFoundError(
+        f"Interaction edge table not found: {edge_path}. Run STEP 3 `01` "
+        f"with RESTAGE_CELL={cell_type} first."
+    )
 
 expression = pd.read_csv(expression_path, sep="\t", index_col=0)
 expression = normalize_expression(expression).T
@@ -56,7 +76,8 @@ for cytokine in top_edges["cy"].dropna().astype(str).unique():
     missing_genes = selected_edges.loc[~selected_edges.isin(expression.columns)].unique()
     if len(missing_genes):
         raise ValueError(
-            f"Genes selected from the attention map are missing from T-cell expression: "
+            f"Genes selected from the attention map are missing from "
+            f"{cell_type}-lineage expression: "
             f"{', '.join(missing_genes[:10])}"
         )
     if cytokine not in cytokine_activity.columns:
