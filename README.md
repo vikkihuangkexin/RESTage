@@ -65,7 +65,8 @@ the seed, the determinism flag and the CLS initialisation formula for each run.
 ## Compute used for the study cohorts
 
 Measured on a single NVIDIA RTX 3090 (24 GB), 20 CPU cores, 125 GB RAM, with
-`--batch-size 20`, 2048 model positions, 15 epochs and 5-fold cross-validation.
+`--batch-size 20`, 2048 model positions, 5-fold cross-validation and the epoch
+count set in `config.yaml`.
 
 Peak GPU memory per training process is about 20 GB at batch size 20 with 2048
 positions, which sets the 24 GB card as the practical minimum. A STEP 3 SHAP run
