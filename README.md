@@ -1,9 +1,8 @@
 # RESTage   
 
-***2026/12/04 UPDATING***
+***2026/12/04 UPDATING V1.1.0***
 
 ## An enhanced multi-task language model identifies regulators of immune resilience during aging
-=======
 
 Aging leads to the accumulation of senescence-associated secretory phenotypes (SASPs), which exert chronic immunosuppressive effects and impair T cell activation, survival, and effector function. This progressive dysfunction undermines immune surveillance and reduces the efficacy of immunotherapies in older individuals. Here, we present RESTage, an immune resilience evaluation framework employing a multi-task transformer trained on single-cell transcriptomic profiles from diverse immune tissues, which identifies resilience markers with the potential to resist aging-associated SASP-mediated suppression (https://relab.xidian.edu.cn/RESTage/).
 
@@ -14,7 +13,7 @@ RESTage employs multi-task learning and attention mechanisms to model high-order
 </p>
 
 ## Workflow and modules
-<<<<<<< HEAD
+
 All core steps and optional analyses are part of this repository. The single
 [project-wide requirements inventory](REQUIREMENTS.md) centralizes runtime and
 package dependencies; each module README focuses on its commands and data
@@ -24,6 +23,8 @@ The repository is organized into four stages plus optional analyses. Cross-stage
 data shapes and example commands are collected in
 [docs/workflow_examples.md](docs/workflow_examples.md).
 
+| Module | Role | Documentation |
+|---|---|---|
 | STEP 1 · Preprocessing and signal scoring | QC/imputation, SASP labels, communication scores, activity matrices | [README](main_code/STEP1_preprocess/README.md) |
 | STEP 2 · Training and attention | Tokenisation, multitask training, attention export | [README](main_code/STEP2_training/README.md) |
 | STEP 3 · Attention filtering and SHAP | Candidate interaction filtering and validation | [README](main_code/STEP3_attention_filtering/README.md) |
