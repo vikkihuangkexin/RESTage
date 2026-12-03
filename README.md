@@ -2,7 +2,7 @@
 
 ***2026/12/03 UPDATING***
 
-An enhanced multi-task language model identifies regulators of immune resilience during aging
+## An enhanced multi-task language model identifies regulators of immune resilience during aging
 
 All core steps and optional analyses are part of this repository. The single
 [project-wide requirements inventory](REQUIREMENTS.md) centralizes runtime and
