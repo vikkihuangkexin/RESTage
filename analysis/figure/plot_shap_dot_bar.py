@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Fig 4G — SHAP compliance / resilience panels (dot + bar)
-========================================================
+plot_shap_dot_bar — Fig 4G SHAP compliance / resilience panels (dot + bar)
+=========================================================================
 Draws the two panel types in Figure 4G: a beeswarm (`<side>_shap_dot`) and a
 mean-SHAP bar chart (`<side>_shap_bar`), where `side` is `compliance`,
 `resilience`, or `ALL` (both pooled).
@@ -39,13 +39,13 @@ Outputs
 
 Usage
 -----
-    python fig4G_shap_dot_bar.py \
+    python plot_shap_dot_bar.py \
         --data-info-dir <metadata-dir> \
         --out-dir <output-dir> \
         --save-matrices <matrix-dir>
 
     # reuse matrices from a previous run and redraw a single panel
-    python fig4G_shap_dot_bar.py --matrix-dir <matrix-dir> --out-dir <panel-dir> \
+    python plot_shap_dot_bar.py --matrix-dir <matrix-dir> --out-dir <panel-dir> \
         --sides compliance --what dot
 
 Requires: pandas, numpy, scikit-learn, shap, matplotlib. `shap` is only needed

@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # =============================================================================
-# umap_shap_gene_expression — UMAP of a rebuilt object plus SHAP-gene expression panels
+# plot_shap_gene_umap — UMAP of a rebuilt object plus SHAP-gene expression panels
 # =============================================================================
 # Source: analysis pipeline `process.R` (UMAP + SHAP-gene FeaturePlot block),
 # with paths turned into arguments.
@@ -21,7 +21,7 @@
 #                                                          cell type's genes
 #
 # Usage
-#   Rscript umap_shap_gene_expression.R \
+#   Rscript plot_shap_gene_umap.R \
 #       --data-info-dir <metadata-dir> \
 #       --gene-table <shap-gene.csv> \
 #       --out-dir <output-dir>
@@ -163,7 +163,7 @@ parse_args <- function(argv) {
     }
     else if (k %in% c("-h", "--help")) {
       print_header()
-      cat("\nusage: Rscript umap_shap_gene_expression.R --data-info-dir <dir>",
+      cat("\nusage: Rscript plot_shap_gene_umap.R --data-info-dir <dir>",
           "[--gene-table <csv>] --out-dir <dir> [--organs <o> ...]\n")
       quit(save = "no", status = 0)
     }
@@ -234,7 +234,7 @@ main <- function() {
     genes <- read.csv(a$gene_table, check.names = FALSE)
     if (is.null(a$cell_types)) a$cell_types <- cell_types_from_table(genes)
   }
-  report_settings("umap_shap_gene_expression.R", list(
+  report_settings("plot_shap_gene_umap.R", list(
     data_info_dir = a$data_info_dir,
     gene_table = if (is.null(a$gene_table)) "<none>" else a$gene_table,
     out_dir = a$out_dir, organs = organs, cell_types = a$cell_types,

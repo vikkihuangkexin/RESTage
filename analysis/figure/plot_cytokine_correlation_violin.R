@@ -1,11 +1,11 @@
 #!/usr/bin/env Rscript
 # =============================================================================
-# cytokine_correlation_violin — per-dataset cytokine correlation violin plots
+# plot_cytokine_correlation_violin — per-dataset cytokine correlation violins
 # =============================================================================
 # Scope: correlation of SASP/cytokine signal with age group, one violin per
-# group, from a pre-computed Pearson correlation table. This is NOT the bulk
-# ssGSEA/TIMER/CIBERSORT correlation analysis; that lives in the bulk module
-# and shares no inputs, tables, or code with this script.
+# group, from a pre-computed Pearson correlation table. The bulk
+# ssGSEA/TIMER/CIBERSORT correlation analysis lives in
+# analysis/bulk_immune_profiling and is independent of this script.
 #
 # Source: Train/propress/stand_process/cor_plot.R (per-organ and merged blocks),
 # with paths turned into arguments. Behaviour changes are noted where they occur.
@@ -25,13 +25,13 @@
 #                             all datasets pooled across groups, whitelisted
 #
 # Usage
-#   Rscript cytokine_correlation_violin.R \
+#   Rscript plot_cytokine_correlation_violin.R \
 #       --data-info-dir <metadata-dir> \
 #       --senescence-root <correlation-root> \
 #       --out-dir <output-dir>
 #
 #   # two named organs, per-organ panels only
-#   Rscript cytokine_correlation_violin.R --data-info-dir <metadata-dir> \
+#   Rscript plot_cytokine_correlation_violin.R --data-info-dir <metadata-dir> \
 #       --senescence-root <root> --out-dir <out> --organs <organA> <organB> \
 #       --no-merge
 #
@@ -158,7 +158,7 @@ parse_args <- function(argv) {
     }
     else if (k %in% c("-h", "--help")) {
       print_header()
-      cat("\nusage: Rscript cytokine_correlation_violin.R --data-info-dir <dir>",
+      cat("\nusage: Rscript plot_cytokine_correlation_violin.R --data-info-dir <dir>",
           "--senescence-root <dir> --out-dir <dir>",
           "[--organs <o> ...] [--cytokine-list <csv>] [--no-merge]\n")
       quit(save = "no", status = 0)
@@ -228,7 +228,7 @@ main <- function() {
   if (is.null(organs)) {
     organs <- discover_organs(a$data_info_dir, required_columns = "threshold")
   }
-  report_settings("cytokine_correlation_violin.R", list(
+  report_settings("plot_cytokine_correlation_violin.R", list(
     data_info_dir = a$data_info_dir, senescence_root = a$senescence_root,
     out_dir = a$out_dir, organs = organs, subset = a$subset,
     cytokine_list = if (is.null(a$cytokine_list)) "<none>" else a$cytokine_list,

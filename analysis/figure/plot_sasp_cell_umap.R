@@ -1,12 +1,12 @@
 #!/usr/bin/env Rscript
 # =============================================================================
-# umap_sasp_cell_highlight — SASP cells highlighted on the analysis UMAP
+# plot_sasp_cell_umap — SASP cells highlighted on the analysis UMAP
 # =============================================================================
 # Source: analysis pipeline `plot_stand.R` (SASP UMAP block), with paths turned
 # into arguments.
 #
 # Scope: highlights one level of a metadata grouping on the stored UMAP of the
-# analysis object. `umap_shap_gene_expression.R` reads a different object.
+# analysis object. `plot_shap_gene_umap.R` reads a different object.
 #
 # Colour mapping
 #   Colours are assigned BY LEVEL NAME, not by position: every level of the
@@ -25,7 +25,7 @@
 #   <out-dir>/<dataset>/<dataset>_umap_sasp.pdf
 #
 # Usage
-#   Rscript umap_sasp_cell_highlight.R \
+#   Rscript plot_sasp_cell_umap.R \
 #       --data-info-dir <metadata-dir> \
 #       --out-dir <output-dir> \
 #       --group-by <metadata-column> --highlight <level-name>
@@ -185,10 +185,10 @@ parse_args <- function(argv) {
     }
     else if (k %in% c("-h", "--help")) {
       print_header()
-      cat("\nusage: Rscript umap_sasp_cell_highlight.R --data-info-dir <dir>",
+      cat("\nusage: Rscript plot_sasp_cell_umap.R --data-info-dir <dir>",
           "--out-dir <dir> --group-by <col> --highlight <level>",
           "[--check-levels] [--overwrite]\n",
-          "       Rscript umap_sasp_cell_highlight.R --self-test\n")
+          "       Rscript plot_sasp_cell_umap.R --self-test\n")
       quit(save = "no", status = 0)
     }
     else stop("unknown argument: ", k, call. = FALSE)
@@ -294,7 +294,7 @@ main <- function() {
   if (is.null(organs)) {
     organs <- discover_organs(a$data_info_dir, required_columns = "data_path")
   }
-  report_settings("umap_sasp_cell_highlight.R", list(
+  report_settings("plot_sasp_cell_umap.R", list(
     data_info_dir = a$data_info_dir, out_dir = a$out_dir, organs = organs,
     rds_name = a$rds_name, group_by = a$group_by, highlight = a$highlight,
     highlight_colour = a$highlight_colour, background = a$background,
