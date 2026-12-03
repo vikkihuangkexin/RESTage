@@ -13,15 +13,15 @@ Aging leads to the accumulation of senescence-associated secretory phenotypes (S
 
 RESTage employs multi-task learning and attention mechanisms to model high-order interactions between SASP genes and immune transcriptional states, enabling the identification of key markers that confer functional resistance to immunosuppression.
 
+<p align="center">
+  <img width="70%" alt="RESTage workflow overview" src="https://github.com/user-attachments/assets/ea491c01-5558-45d6-9b74-77da4c4ada0f" />
+</p>
+
 ## Workflow and modules
 
 The repository is organized into four distinct stages. See the
 [workflow map, compact examples, data shapes, and orchestration guidance](docs/workflow_examples.md)
 for the cross-stage data flow and example commands.
-
-<p align="center">
-  <img width="2100" alt="RESTage workflow overview" src="https://github.com/user-attachments/assets/ea491c01-5558-45d6-9b74-77da4c4ada0f" />
-</p>
 
 | Module | Role | Documentation |
 |---|---|---|
