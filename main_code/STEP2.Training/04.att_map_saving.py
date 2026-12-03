@@ -27,6 +27,7 @@ from geneformer.pretrainer import token_dictionary
 
 from cls_tokens import build_cls_token_sets
 from model import RESTage, load_restage_checkpoint, strip_cls_from_attentions
+from metadata_utils import resolve_reference_asset
 from sequence_utils import MAX_GENE_TOKENS, cap_dataset_example
 
 PAD_TOKEN_ID = token_dictionary.get("<pad>")
@@ -347,6 +348,7 @@ def main(
     model_dir="demo_model",
     output_dir=None,
     dataset_path=None,
+    reference_root=None,
     batch_size=20,
     layer_idx=5,
     seed=42,
@@ -354,8 +356,12 @@ def main(
     """
     Extract per-cell cytokine attention vectors for the given cohort.
     """
-    # Load gene metadata
-    gene_info = pd.read_csv(os.path.join(data_root, "gene_info_table.csv"), index_col=0)
+    # Load gene metadata (data root override, then bundled references)
+    reference_root = reference_root or data_root
+    gene_info_path = resolve_reference_asset(
+        data_root, reference_root, "gene_info_table.csv"
+    )
+    gene_info = pd.read_csv(gene_info_path, index_col=0)
     gene_name_id_dict = dict(zip(gene_info["gene_name"], gene_info["ensembl_id"]))
 
     training_dir = os.path.join(data_root, "senescence", organ, "Training")
@@ -453,8 +459,15 @@ def parse_args(argv=None):
     )
     parser.add_argument(
         "--data-root",
-        default="data_demo",
+        default=os.environ.get("RESTAGE_DATA_ROOT", "data_demo"),
         help="Data root (repository-relative or absolute)",
+    )
+    parser.add_argument(
+        "--reference-root",
+        default=os.environ.get("RESTAGE_REFERENCE_ROOT", ""),
+        help="Reference root for bundled assets such as gene_info_table.csv "
+        "(default: --data-root; use <repository-root>/data_references for the "
+        "bundled references)",
     )
     parser.add_argument(
         "--model-dir",
@@ -496,6 +509,7 @@ if __name__ == "__main__":
         model_dir=args.model_dir,
         output_dir=args.output_dir,
         dataset_path=args.dataset,
+        reference_root=args.reference_root or None,
         batch_size=args.batch_size,
         layer_idx=args.layer_index,
         seed=args.seed,

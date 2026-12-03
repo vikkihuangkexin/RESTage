@@ -10,7 +10,7 @@ This step converts the pathway-level results from STEP 1 into supervised learnin
 
 | Item | Description |
 |---|---|
-| Upstream inputs | STEP 1 `seurat.rds`, `cytosig_activity.txt`, `geneset_signature.txt`, and `max_min_merge_15.txt` |
+| Upstream inputs | STEP 1 `seurat.rds`, `cytosig_activity.txt`, `geneset_signature.txt`, and `max_min_merge_<threshold>.txt` |
 | Downstream step | [STEP 3 · Attention filtering and SHAP](../STEP3.FilteringAttentionMap/README.md) |
 | Entry scripts | `01` → `02` → `03` → `04` |
 | Main outputs | `<organ>.dataset`, `label_ensembl.csv`, `ksplit*/models/pytorch_model.bin`, `cytokine_fullmap.csv` |
@@ -23,6 +23,7 @@ This step converts the pathway-level results from STEP 1 into supervised learnin
 - [Workflow overview](#workflow-overview)
 - [Directory contents](#directory-contents)
 - [Model architecture](#model-architecture)
+- [Data layout and configuration](#data-layout-and-configuration)
 - [Dependencies](#dependencies)
 - [Quick start](#quick-start)
 - [Script details](#script-details)
@@ -50,7 +51,7 @@ flowchart TD
     C["STEP1: cytosig_activity.txt"] --> B
     D["STEP1: geneset_signature.txt"] --> B
     E["cytokine_list.txt + cytokine/*.csv"] --> B
-    F["STEP1: max_min_merge_15.txt"] --> B
+    F["STEP1: max_min_merge_<threshold>.txt"] --> B
     B --> G["Training/pos_P.csv"]
     B --> H["Training/neg_P.csv"]
     B --> I["Training/data_information.csv"]
@@ -84,6 +85,7 @@ flowchart TD
 | [`sequence_utils.py`](./sequence_utils.py) | 2048/2047 sequence handling and gene/cell label alignment |
 | [`cls_tokens.py`](./cls_tokens.py) | Shared derivation of the CLS gene/SASP token sets |
 | [`data_collator.py`](./data_collator.py) | Pads nested `(gene, cell)` labels consistently |
+| [`metadata_utils.py`](./metadata_utils.py) | Portable run metadata and data-root/reference-root asset lookup |
 | [`tests/`](./tests/) | Focused unit tests for CLS, truncation, reload and the runner |
 
 ## Model architecture
@@ -122,21 +124,78 @@ Both training and attention extraction accept `--data-root`, `--pretrained-model
 
 `03.training.py` also accepts `--metadata-mode portable|full` for `run_config.json` (portable by default: relative paths/basenames only). With `--tasks regression`, fractional cell targets are preserved by label building, padding and the MSE loss instead of being truncated to integers.
 
+## Data layout and configuration
+
+No demo dataset is bundled. A data root contains the STEP 1 outputs and the
+STEP 2 training products:
+
+```text
+<data-root>/
+  data_impute/
+    seurat.rds
+    seurat_cccFullGene_P.rds        # written by STEP 2 `01`
+    seurat.impute.loom              # written by STEP 2 `01`, read by `02`
+  senescence/<organ>/
+    SASP_counts.txt, T_cell_counts.txt
+    no_filtered/max_min_index_<threshold>/
+      cytosig_activity.txt, geneset_signature.txt
+    cell_interaction/max_min_merge_<threshold>.txt
+    data_information.csv
+    Training/
+      pos_P.csv, neg_P.csv, data_information.csv
+      <organ>.dataset, label_ensembl.csv
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `RESTAGE_ORGAN` | none (required by `01`) | Cohort/organ name |
+| `RESTAGE_DATA_ROOT` / `--data-root` | `<repository-root>/data_demo` (legacy fallback) | Cohort data root |
+| `RESTAGE_REFERENCE_ROOT` / `--reference-root` | data root | Bundled references in `data_references/` (`cytokine_list.txt`, `cytokine/`, `gene_info_table.csv`); a runtime copy in the data root wins |
+| `RESTAGE_INTER_THRESHOLD` | `15` | Threshold label in `max_min_index_*` / `max_min_merge_*` filenames |
+| `--pretrained-model` / `--model-dir` | `demo_model` | Pretrained Geneformer backbone / trained fold directory |
+
+`01` resolves `cytokine_list.txt`, `cytokine/<CYTOKINE>.csv`, and
+`gene_info_table.csv` from the data root first and then from the reference
+root, so the bundled `data_references/` assets can be used without copying
+them. `03` and `04` use the same lookup for `gene_info_table.csv`.
+
 
 ## Dependencies
 
-STEP 2 combines R preparation with Python model training. See the project-wide [requirements inventory](../../REQUIREMENTS.md) for packages and external model assets.
+- **Python**: `geneformer`, `transformers`, `datasets`, `torch` (CUDA), `scikit-learn`, `matplotlib`, `pandas`, `numpy`, and `tqdm`
+- **R**: `Seurat`, `SeuratDisk`, `sceasy`, `loomR`, `org.Hs.eg.db`, `limma`, and `edgeR`
+- A pretrained backbone in `demo_model/` is required; it is not included in the repository.
+- `geneformer.token_dictionary` determines which ENSEMBL IDs can be included in the vocabulary. Genes absent from the dictionary are **silently discarded**.
 
 ## Quick start
 
+No demo dataset is bundled; point `RESTAGE_DATA_ROOT`/`--data-root` at the
+data root produced by STEP 1 and set `RESTAGE_REFERENCE_ROOT`/`--reference-root`
+to `<repository-root>/data_references` for `human_lr_pair.txt`,
+`cytokine_list.txt`, `cytokine/<CYTOKINE>.csv`, and `gene_info_table.csv`.
+
 ```bash
-RESTAGE_ORGAN="<organ>" Rscript "main_code/STEP2.Training/01.seurat2arrow.R"
-python  "main_code/STEP2.Training/02.tokenizer.py" --organ "<organ>"
-python  "main_code/STEP2.Training/03.training.py" --organ "<organ>" --alpha 1 --beta 1
-python  "main_code/STEP2.Training/04.att_map_saving.py" --organ "<organ>" --model-dir "<trained-model-dir>"
+RESTAGE_ORGAN="<organ>" RESTAGE_DATA_ROOT="<data-root>" \
+RESTAGE_REFERENCE_ROOT="<repository-root>/data_references" \
+  Rscript "main_code/STEP2.Training/01.seurat2arrow.R"
+RESTAGE_DATA_ROOT="<data-root>" \
+  python "main_code/STEP2.Training/02.tokenizer.py" --organ "<organ>"
+python "main_code/STEP2.Training/03.training.py" --organ "<organ>" \
+  --data-root "<data-root>" --reference-root "<repository-root>/data_references" \
+  --pretrained-model "<pretrained-backbone-dir>" --alpha 1 --beta 1
+python "main_code/STEP2.Training/04.att_map_saving.py" --organ "<organ>" \
+  --data-root "<data-root>" --reference-root "<repository-root>/data_references" \
+  --model-dir "<trained-model-dir>"
 ```
 
-Set `RESTAGE_ORGAN` to the input cohort/organ name before running `01.seurat2arrow.R`; the script has no organ-specific default. All three Python entry points have `--help` with the full option list. Paths default to repository-relative demo locations (`data_demo`, `check`, `demo_model`, `outputs/<organ>`) and can be overridden. Each fold of `03.training.py` writes model weights to `<result-root>/<organ>/.../ksplit<i>/models/`; pass that fold directory (or its `models/` subdirectory) to `04`.
+All three Python entry points have `--help` with the full option list; each accepts
+`--data-root` (default `RESTAGE_DATA_ROOT`, else the legacy `data_demo`) and
+`--reference-root` (default `RESTAGE_REFERENCE_ROOT`, else the data root).
+`RESTAGE_INTER_THRESHOLD` (default `15`) selects the `max_min_index_*` /
+`max_min_merge_*` threshold label. Each fold of `03.training.py` writes model
+weights to `<result-root>/<organ>/.../ksplit<i>/models/`; pass that fold
+directory (or its `models/` subdirectory) to `04`. The pretrained backbone
+(`--pretrained-model`, default `demo_model`) is not bundled.
 
 
 ## Script details
@@ -149,18 +208,18 @@ Set `RESTAGE_ORGAN` to the input cohort/organ name before running `01.seurat2arr
 
 | File | Purpose |
 |---|---|
-| `data_demo/data_impute/seurat.rds` | Expression matrix and metadata (`group`, `ident`, `ID`) |
-| `.../no_filtered/max_min_index_15/cytosig_activity.txt` | Cytokine activity in each T cell |
-| `.../no_filtered/max_min_index_15/geneset_signature.txt` | Activation score for each T cell |
-| `data_demo/cytokine_list.txt` | Candidate SASP cytokine list |
-| `data_demo/cytokine/<CYTOKINE>.csv` | Downstream target genes for each cytokine |
-| `.../cell_interaction/max_min_merge_15.txt` | Strongly communicating T cells (`CCC`) |
-| `data_demo/gene_info_table.csv`, `org.Hs.eg.db` | Identifier mapping |
+| `<data-root>/data_impute/seurat.rds` | Expression matrix and metadata (`group`, `ident`, `ID`) |
+| `.../no_filtered/max_min_index_<threshold>/cytosig_activity.txt` | Cytokine activity in each T cell |
+| `.../no_filtered/max_min_index_<threshold>/geneset_signature.txt` | Activation score for each T cell |
+| `<data-root>/cytokine_list.txt` or `<reference-root>/cytokine_list.txt` | Candidate SASP cytokine list |
+| `<data-root>/cytokine/<CYTOKINE>.csv` or `<reference-root>/cytokine/<CYTOKINE>.csv` | Downstream target genes for each cytokine |
+| `.../cell_interaction/max_min_merge_<threshold>.txt` | Strongly communicating T cells (`CCC`) |
+| `<data-root>/gene_info_table.csv` or `<reference-root>/gene_info_table.csv`, `org.Hs.eg.db` | Identifier mapping |
 
 **Processing**
 
 1. **Determine direction**: For each cell, calculate the Pearson correlation between cytokine activity and the T-cell activation score. Retain cytokines with `p < 0.01` and `r < 0`, and write them to `saspActivation$cellActivation_P0.01CorrLowThan0.txt`.
-2. **Positive genes**: Take negatively correlated cytokines that are also in `cytokine_list` and the expression matrix as seed genes. Add each cytokine's target genes from `data_demo/cytokine/<CY>.csv`, map `SYMBOL → ENSEMBL`, and deduplicate to create `pos_P.csv`.
+2. **Positive genes**: Take negatively correlated cytokines that are also in `cytokine_list` and the expression matrix as seed genes. Add each cytokine's target genes from `cytokine/<CY>.csv` (data root first, then reference root), map `SYMBOL → ENSEMBL`, and deduplicate to create `pos_P.csv`.
 3. **Negative genes**: In CCC T cells, calculate the correlation between each positive cytokine's activity and the expression of every gene. Retain genes with `p > 0.01` (uncorrelated genes), intersect them across cytokines, rank by mean `|r|`, and select as many genes as there are positive genes to create `neg_P.csv`.
 4. **DEG (auxiliary)**: Perform `limma-voom` differential expression analysis of T cells (`old - mid`), restricted to the positive-gene set.
 5. **Replace expression values**: Replace the expression values for cytokine rows with CytoSig activity values.
@@ -173,8 +232,8 @@ Set `RESTAGE_ORGAN` to the input cohort/organ name before running `01.seurat2arr
 |---|---|
 | `Training/pos_P.csv` / `Training/neg_P.csv` | Positive/negative samples with `SYMBOL, ENSEMBL` |
 | `Training/data_information.csv` | Statistics such as `cy_num` |
-| `seurat_cccFullGene_P.rds` | Seurat object containing only CCC T cells |
-| `seurat.impute.loom` | Geneformer input |
+| `<data-root>/data_impute/seurat_cccFullGene_P.rds` | Seurat object containing only CCC T cells |
+| `<data-root>/data_impute/seurat.impute.loom` | Geneformer input (same directory that `02` reads by default) |
 
 > Positive and negative samples enter the model as **ENSEMBL** IDs. The `SYMBOL` order in `pos_P.csv` also determines the row order in the attention map, so do not reorder it later.
 
@@ -184,7 +243,7 @@ Set `RESTAGE_ORGAN` to the input cohort/organ name before running `01.seurat2arr
 
 **Purpose**: Convert loom data into rank-value token sequences and create the training label file.
 
-**Inputs**: Loom directory (default `data_demo/data_impute`), metadata mapping
+**Inputs**: Loom directory (default `<data-root>/data_impute`, where `01` writes the loom), metadata mapping
 `{"ID":"ID", "age":"age", "group":"group", "cluster_id_2":"sasp", "ident":"cell_type", "CellID":"barcode"}`, and `pos_P.csv` / `neg_P.csv`.
 
 **Processing**
@@ -207,7 +266,7 @@ Set `RESTAGE_ORGAN` to the input cohort/organ name before running `01.seurat2arr
 
 **Purpose**: Fine-tune RESTage while freezing the lower layers, and evaluate gene-level and cell-level classification performance.
 
-**Inputs**: `data_demo/gene_info_table.csv`, `Training/label_ensembl.csv`, `Training/<organ>.dataset`, `Training/data_information.csv`, and `demo_model/`.
+**Inputs**: `<data-root>/gene_info_table.csv` (or `<reference-root>/gene_info_table.csv`), `Training/label_ensembl.csv`, `Training/<organ>.dataset`, `Training/data_information.csv`, and `<pretrained-backbone-dir>`.
 
 **Processing**
 
@@ -291,7 +350,7 @@ Dataset + weights --04--> CSV (cytokine_fullmap)
 | Location | Issue | Resolution |
 |---|---|---|
 | `01` | `CT` and `merged_cy1` are undefined in `subset(..., ident == CT)` | Specify a cell type (for example, `"T"`) and define the positive-sample variable |
-| `01` | The loom file is written to `no_filtered/max_min_index_15/` after an earlier `setwd`, but `02` reads from `data_demo/data_impute` | Align the loom paths |
+| `01` | The loom file was previously written into `no_filtered/max_min_index_15/`, which `02` did not read | Resolved: `01` now writes both the loom and the CCC RDS to `<data-root>/data_impute/` |
 | `01` | `data_information.csv` actually contains only `sample` and `cy_num` | Add the `cell_type` / `threshold` fields needed by STEP 3 |
 | `02` | Requires the loom `col_attrs` to contain `ID/age/group/cluster_id_2/ident/CellID` | Missing metadata fields cause an error |
 | `03` | Newer `transformers` versions renamed `evaluation_strategy` to `eval_strategy` | Use the argument name supported by the installed version |

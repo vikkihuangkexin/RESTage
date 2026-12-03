@@ -31,7 +31,7 @@ from geneformer.pretrainer import token_dictionary
 
 from cls_tokens import build_cls_token_sets
 from data_collator import RestageDataCollator
-from metadata_utils import portable_path
+from metadata_utils import portable_path, resolve_reference_asset
 from model import CLS_INIT_FORMULA, RESTage
 from sequence_utils import (
     MAX_GENE_TOKENS,
@@ -55,6 +55,7 @@ def main(
     data_root="data_demo",
     result_root="check",
     pretrained_model="demo_model",
+    reference_root=None,
     tasks="class",
     epochs=10,
     learning_rate=5e-2,
@@ -66,9 +67,11 @@ def main(
     metadata_mode="portable",
 ):
     # Read gene metadata and create mapping from gene name to Ensembl id
-    gene_info = pd.read_csv(
-        os.path.join(data_root, "gene_info_table.csv"), index_col=0
+    reference_root = reference_root or data_root
+    gene_info_path = resolve_reference_asset(
+        data_root, reference_root, "gene_info_table.csv"
     )
+    gene_info = pd.read_csv(gene_info_path, index_col=0)
     gene_name_id_dict = dict(zip(gene_info["gene_name"], gene_info["ensembl_id"]))
 
     training_dir = os.path.join(data_root, "senescence", organ, "Training")
@@ -578,6 +581,11 @@ def main(
             if metadata_mode == "full"
             else portable_path(pretrained_model, os.getcwd())
         ),
+        "reference_root": (
+            reference_root
+            if metadata_mode == "full"
+            else portable_path(reference_root, os.getcwd())
+        ),
         "dataset": (
             dataset_path
             if metadata_mode == "full"
@@ -654,8 +662,15 @@ def parse_args(argv=None):
     )
     parser.add_argument(
         "--data-root",
-        default="data_demo",
+        default=os.environ.get("RESTAGE_DATA_ROOT", "data_demo"),
         help="Data root (repository-relative or absolute)",
+    )
+    parser.add_argument(
+        "--reference-root",
+        default=os.environ.get("RESTAGE_REFERENCE_ROOT", ""),
+        help="Reference root for bundled assets such as gene_info_table.csv "
+        "(default: --data-root; use <repository-root>/data_references for the "
+        "bundled references)",
     )
     parser.add_argument(
         "--result-root",
@@ -711,6 +726,7 @@ if __name__ == "__main__":
         data_root=args.data_root,
         result_root=args.result_root,
         pretrained_model=args.pretrained_model,
+        reference_root=args.reference_root or None,
         tasks=args.tasks,
         epochs=args.epochs,
         learning_rate=args.learning_rate,

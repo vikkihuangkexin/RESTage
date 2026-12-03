@@ -89,6 +89,28 @@ class MetadataUtilsTests(unittest.TestCase):
             ["b", "rel", "--flag", "c.txt"],
         )
 
+    def test_resolve_reference_asset_prefers_data_root(self):
+        from metadata_utils import resolve_reference_asset
+
+        with tempfile.TemporaryDirectory() as data_root, tempfile.TemporaryDirectory() as reference_root:
+            with open(os.path.join(data_root, "asset.txt"), "w", encoding="utf-8") as handle:
+                handle.write("data")
+            with open(os.path.join(reference_root, "asset.txt"), "w", encoding="utf-8") as handle:
+                handle.write("reference")
+            resolved = resolve_reference_asset(data_root, reference_root, "asset.txt")
+            self.assertEqual(resolved, os.path.join(data_root, "asset.txt"))
+
+            os.remove(resolved)
+            fallback = resolve_reference_asset(data_root, reference_root, "asset.txt")
+            self.assertEqual(fallback, os.path.join(reference_root, "asset.txt"))
+
+    def test_resolve_reference_asset_reports_missing(self):
+        from metadata_utils import resolve_reference_asset
+
+        with tempfile.TemporaryDirectory() as data_root, tempfile.TemporaryDirectory() as reference_root:
+            with self.assertRaises(FileNotFoundError):
+                resolve_reference_asset(data_root, reference_root, "absent.txt")
+
 
 class ClsTokenSetTests(unittest.TestCase):
     def test_sasp_ids_follow_pos_p_prefix_order(self):

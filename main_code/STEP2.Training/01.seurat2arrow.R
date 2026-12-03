@@ -7,28 +7,74 @@ library(dplyr)
 library(tidyr)
 library(org.Hs.eg.db)
 
+# Resolve the repository root from the --file= argument so the script does not
+# depend on the caller's working directory.
+cli_args <- commandArgs(trailingOnly = FALSE)
+file_arg <- grep("^--file=", cli_args, value = TRUE)
+repo_root <- if (length(file_arg)) {
+  normalizePath(file.path(dirname(sub("^--file=", "", file_arg[1])), "../.."),
+                mustWork = FALSE)
+} else {
+  normalizePath(getwd(), mustWork = FALSE)
+}
+resolve_root <- function(value, default) {
+  root <- if (nzchar(value)) value else default
+  if (!grepl("^(/|[A-Za-z]:)", root)) {
+    root <- file.path(repo_root, root)
+  }
+  normalizePath(root, mustWork = FALSE)
+}
+data_root <- resolve_root(Sys.getenv("RESTAGE_DATA_ROOT", unset = ""),
+                          file.path(repo_root, "data_demo"))
+reference_root <- resolve_root(Sys.getenv("RESTAGE_REFERENCE_ROOT", unset = ""),
+                               data_root)
+
+data_impute_dir <- file.path(data_root, "data_impute")
+
 organ <- Sys.getenv("RESTAGE_ORGAN", unset = "")
 if (!nzchar(organ)) {
   stop("Set RESTAGE_ORGAN to the input organ/cohort name before running this script.")
 }
-inter_threshold <- "15"
+inter_threshold <- Sys.getenv("RESTAGE_INTER_THRESHOLD", unset = "15")
+if (!nzchar(inter_threshold)) {
+  inter_threshold <- "15"
+}
 
-cylist <- read.table('data_demo/cytokine_list.txt',sep=',',header=T)
-setwd(paste0('data_demo/data_impute'))
-seu_obj <- readRDS('seurat.rds')
+senescence_dir <- file.path(data_root, "senescence", organ)
+activity_dir <- file.path(senescence_dir, "no_filtered",
+                          paste0("max_min_index_", inter_threshold))
+training_dir <- file.path(senescence_dir, "Training")
+interaction_dir <- file.path(senescence_dir, "cell_interaction")
+dir.create(training_dir, recursive = TRUE, showWarnings = FALSE)
+
+resolve_reference_file <- function(relative_path) {
+  primary <- file.path(data_root, relative_path)
+  if (file.exists(primary)) {
+    return(primary)
+  }
+  bundled <- file.path(reference_root, relative_path)
+  if (file.exists(bundled)) {
+    return(bundled)
+  }
+  stop(sprintf(
+    "Required input not found: %s (also checked %s). Set RESTAGE_DATA_ROOT or RESTAGE_REFERENCE_ROOT.",
+    primary, bundled
+  ))
+}
+
+cylist <- read.table(resolve_reference_file("cytokine_list.txt"), sep = ',', header = TRUE)
+seu_obj <- readRDS(file.path(data_impute_dir, "seurat.rds"))
 
 ##### Labeling Data
 genelist <- rownames(seu_obj@assays$RNA@counts)
-sasp_activate <- read.table(paste0('data_demo/senescence/',organ,'/no_filtered/max_min_index_',inter_threshold,'/cytosig_activity.txt'),sep = '')
-cell_activate <- read.table(paste0('data_demo/senescence/',organ,'/no_filtered/max_min_index_',inter_threshold,'/geneset_signature.txt'),sep='\t',header=T)
-setwd(paste0('data_demo/senescence/',organ,'/no_filtered/max_min_index_',inter_threshold))
+sasp_activate <- read.table(file.path(activity_dir, 'cytosig_activity.txt'), sep = '')
+cell_activate <- read.table(file.path(activity_dir, 'geneset_signature.txt'), sep = '\t', header = TRUE)
 sasp_activate <- t(sasp_activate)
 colnames(sasp_activate) <- sasp_activate[1,]
 sasp_activate <- sasp_activate[-1,]
 rownames(cell_activate) <- cell_activate[,1]
 rownames(cell_activate) <- gsub("-", ".", rownames(cell_activate))
 cl <- colnames(sasp_activate)
-setwd(paste0('data_demo/senescence/',organ,'/no_filtered/max_min_index_',inter_threshold))
 cor_data_df <- data.frame(cl)
 for (i in 1:length(cl)) {
   x <- as.numeric(sasp_activate[,cl[i]])
@@ -39,21 +85,21 @@ for (i in 1:length(cl)) {
   names(cor_data_df) <- c("cytokine","correlation","pvalue")
   }
 cor_data_neg = cor_data_df %>% filter(pvalue < 0.01, correlation < 0)
-write.table(cor_data_df,paste0('saspActivation$cellActivation.txt'),sep=",",quote = F)
-write.table(cor_data_neg,paste0('saspActivation$cellActivation_P0.01CorrLowThan0.txt'),sep=",",quote = F)
+write.table(cor_data_df, file.path(activity_dir, 'saspActivation$cellActivation.txt'), sep = ",", quote = FALSE)
+write.table(cor_data_neg, file.path(activity_dir, 'saspActivation$cellActivation_P0.01CorrLowThan0.txt'), sep = ",", quote = FALSE)
 
 # Generate positive sample genes
 cl = intersect(rownames(sasp_activate), genelist)
-cl = intersect(cl,cylist$cytokine)
-cylist_P = read.table(paste0('data_demo/senescence/',organ,'/no_filtered/max_min_index_',inter_threshold,'/saspActivation$cellActivation_P0.01CorrLowThan0.txt'),sep = ',',header=T)
+cl = intersect(cl, cylist$cytokine)
+cylist_P = read.table(file.path(activity_dir, 'saspActivation$cellActivation_P0.01CorrLowThan0.txt'), sep = ',', header = TRUE)
 
 cl1 = cylist_P$cytokine
 cl = intersect(cl,cl1)
 cy <- data.frame(cytokine=cl)
-write.table(cy,'WithCytokine.csv',,sep=',',quote=F,row.names=F)
+write.table(cy, file.path(activity_dir, 'WithCytokine.csv'), sep = ',', quote = FALSE, row.names = FALSE)
 merged_cy <- data.frame()
 for (i in 1:length(cl)) {
-  filePath = str_c("data_demo/cytokine/",cl[i],".csv", sep = '')
+  filePath = resolve_reference_file(file.path("cytokine", paste0(cl[i], ".csv")))
   current_cy = read.table(filePath,sep=',',header=T)
   merged_cy <- rbind(merged_cy, current_cy)
 }
@@ -70,9 +116,8 @@ merged_cy=pos_gene[,c('SYMBOL','ENSEMBL'),drop=FALSE]
 merged_cy <- merged_cy[!is.na(merged_cy[, 'ENSEMBL']), ]
 
 # Obtaining CCC cell sets
-CCC = read.table(paste0('data_demo/senescence/',organ,'/cell_interaction/max_min_merge_',inter_threshold,'.txt'),header=T)
+CCC = read.table(file.path(interaction_dir, paste0('max_min_merge_', inter_threshold, '.txt')), header = T)
 CCC = colnames(CCC)
-dir.create(paste0('data_demo/senescence/',organ,'/Training'))
 
 meta_data <- seu_obj@meta.data
 meta_data$new_barcode<-gsub("-", ".", rownames(meta_data))
@@ -141,8 +186,8 @@ if (length(rownames(sorted_table))>=length(rownames(merged_cy))){
 }else{
   gene <- sorted_table[,c("SYMBOL",'ENSEMBL'),drop=FALSE ]
 }
-write.table(gene,paste0('data_demo/senescence/',organ,'/Training/neg_P.csv'),sep=',',quote=F,row.names=F)
-write.table(merged_cy,paste0('data_demo/senescence/',organ,'/Training/pos_P.csv'),sep=',',quote=F,row.names=F)
+write.table(gene, file.path(training_dir, 'neg_P.csv'), sep = ',', quote = FALSE, row.names = FALSE)
+write.table(merged_cy, file.path(training_dir, 'pos_P.csv'), sep = ',', quote = FALSE, row.names = FALSE)
 metadata_ccc = seu_obj_ccc@meta.data
 group <- table(metadata_ccc$group)
 group <- as.data.frame(group)
@@ -157,7 +202,7 @@ infor1$Freq = c(length(CCC),length(cl),length(rownames(merged_cy)),length(rownam
 infor = rbind(infor1,infor)
 infor <- t(infor)
 colnames(infor) <- infor[1, ]
-write.table(infor,paste0('data_demo/senescence/',organ,'/data_information.csv'),sep = ',',quote=F,row.names=F)
+write.table(infor, file.path(senescence_dir, 'data_information.csv'), sep = ',', quote = FALSE, row.names = FALSE)
 
 
 #### Use limma to find differentially expressed genes
@@ -185,14 +230,14 @@ efit <- eBayes(fit2, trend=F)
 tempDEG <- topTable(efit, coef=paste0('old-mid'), n=Inf)
 DEG_limma_voom  <- na.omit(tempDEG)
 DEG_limma_voom = DEG_limma_voom[rownames(DEG_limma_voom) %in% posgene,]
-write.table(DEG_limma_voom,file=paste0(cell_type,"-all_marker_MakerWithFullGene_overlapInteraction.csv"),sep=",",quote = F)
+write.table(DEG_limma_voom, file = file.path(activity_dir, paste0(cell_type, "-all_marker_MakerWithFullGene_overlapInteraction.csv")), sep = ",", quote = FALSE)
 
 
 #### Saving loom
 exprSet = seu_obj_ccc@assays[['RNA']]@data
 exprSet = as.data.frame(as.matrix(exprSet))
 #Replace expression value with cytosig_activity
-sasp_activate = read.table(paste0('data_demo/senescence/',organ,'/no_filtered/max_min_index_',inter_threshold,'/cytosig_activity.txt'),sep = '')
+sasp_activate = read.table(file.path(activity_dir, 'cytosig_activity.txt'), sep = '')
 
 for (cy in rownames(sasp_activate)){
   if(cy %in% cl)
@@ -202,10 +247,11 @@ metadata = seu_obj_ccc@meta.data
 counts <- Matrix::Matrix(as.matrix(exprSet), sparse = T)
 options(Seurat.object.assay.version = "v3")
 seu_obj_ccc1 <- CreateSeuratObject(counts,meta.data = metadata)
-saveRDS(seu_obj_ccc1,'seurat_cccFullGene_P.rds')
+saveRDS(seu_obj_ccc1, file.path(data_impute_dir, 'seurat_cccFullGene_P.rds'))
 
-seu_obj.loom <- as.loom(seu_obj_ccc1, filename = "seurat.impute.loom", verbose = FALSE)
-seu_obj.loom <- connect(filename = "seurat.impute.loom", mode = "r+",skip.validate=TRUE)
+loom_path <- file.path(data_impute_dir, 'seurat.impute.loom')
+seu_obj.loom <- as.loom(seu_obj_ccc1, filename = loom_path, verbose = FALSE)
+seu_obj.loom <- connect(filename = loom_path, mode = "r+", skip.validate = TRUE)
 seu_obj.loom
 
 gene_name =rownames(seu_obj_ccc1)

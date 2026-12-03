@@ -72,14 +72,15 @@ def parse_args(argv=None):
     parser.add_argument("--organ", required=True, help="Cohort/organ name")
     parser.add_argument(
         "--data-root",
-        default="data_demo",
-        help="Data root (repository-relative or absolute)",
+        default=os.environ.get("RESTAGE_DATA_ROOT", "data_demo"),
+        help="Data root (repository-relative or absolute; RESTAGE_DATA_ROOT "
+        "is used when the flag is omitted)",
     )
     parser.add_argument(
         "--input-dir",
         default=None,
         help="Directory containing .loom/.h5ad files (default: "
-        "<data-root>/data_impute)",
+        "<data-root>/data_impute, where 01 writes seurat.impute.loom)",
     )
     parser.add_argument(
         "--output-dir",

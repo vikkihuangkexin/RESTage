@@ -50,3 +50,23 @@ def portable_tokens(tokens: Iterable[str]) -> List[str]:
             text = os.path.basename(text.rstrip(os.sep)) or text
         result.append(text)
     return result
+
+
+def resolve_reference_asset(data_root, reference_root, relative_path: str) -> str:
+    """Locate a reference asset, preferring the data root over the bundled set.
+
+    ``<data-root>/<relative_path>`` wins when present (runtime override); the
+    bundled ``<reference-root>/<relative_path>`` is used otherwise, so callers
+    do not need to copy reference tables into every cohort root.
+    """
+    primary = os.path.join(data_root, relative_path)
+    if os.path.isfile(primary):
+        return primary
+    fallback = os.path.join(reference_root, relative_path)
+    if os.path.isfile(fallback):
+        return fallback
+    raise FileNotFoundError(
+        f"Required reference asset not found: {primary} (also checked "
+        f"{fallback}). Set --reference-root or RESTAGE_REFERENCE_ROOT to the "
+        "bundled data_references directory."
+    )
