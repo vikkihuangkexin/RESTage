@@ -1,0 +1,3 @@
+organ,tissue,final_tag,cand_tags
+organ_a,human tissue,organ_a_final,organ_a_source
+organ_b,human tissue,organ_b_final,organ_b_source;organ_b_alternative

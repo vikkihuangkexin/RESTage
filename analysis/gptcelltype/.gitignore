@@ -1,0 +1,6 @@
+config/api.env
+data/
+inspect/meta_cache/
+results/
+*.RData
+*.Rhistory
