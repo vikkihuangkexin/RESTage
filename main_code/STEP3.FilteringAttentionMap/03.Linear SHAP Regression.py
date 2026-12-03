@@ -99,5 +99,10 @@ for model_name, regressor in models.items():
     )
     interaction_frame.to_csv(result_dir / "shap_interaction_FULL.csv", index_label="sample_id")
 
+    # Keep the paired feature matrix with the same sample index and interaction
+    # column order so downstream set generation can reproduce feature/SHAP links.
+    interaction_inputs = features.iloc[:, feature_count:]
+    interaction_inputs.to_csv(result_dir / "shap_input_merge.csv", index_label="sample_id")
+
     with (result_dir / "explainer.pkl").open("wb") as output_file:
         pickle.dump(explainer, output_file)
